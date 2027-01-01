@@ -1,3 +1,4 @@
+import { MIN_API_VERSION } from '../constants';
 import { DEFAULT_PRODUCTS } from '../data/defaultProducts';
 import { mergeOrders, skuKey } from '../domain/orders';
 import { Product, QueuedOrder, SalesHistoryItem } from '../types';
@@ -566,6 +567,7 @@ class SyncEngine {
     products: Product[];
     source: 'live' | 'cache' | 'bundled';
     warnings: string[];
+    apiOutdated: boolean;
   }> {
     if (!this.isOnline) {
       const cached = readMenuCache();
@@ -573,6 +575,7 @@ class SyncEngine {
         products: cached ? normalizeProducts(cached) : DEFAULT_PRODUCTS,
         source: cached ? 'cache' : 'bundled',
         warnings: this.menuWarnings,
+        apiOutdated: false,
       };
     }
 
@@ -581,6 +584,7 @@ class SyncEngine {
         status?: string;
         products?: unknown[];
         warnings?: string[];
+        api_version?: number;
       }>(`${this.apiUrl}?action=getProducts&t=${Date.now()}`, undefined, 15000);
 
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
@@ -590,11 +594,18 @@ class SyncEngine {
         res.data.products.length > 0
       ) {
         const normalized = normalizeProducts(res.data.products);
-        const warnings = Array.isArray(res.data.warnings) ? res.data.warnings : [];
+        const warnings = Array.isArray(res.data.warnings) ? [...res.data.warnings] : [];
+        const serverVer = Number(res.data.api_version || 0);
+        const apiOutdated = serverVer < MIN_API_VERSION;
+        if (apiOutdated) {
+          warnings.unshift(
+            `Code.gs versi lama (v${serverVer}, butuh v${MIN_API_VERSION}). Buka Apps Script → Deploy → Manage deployments → New version.`
+          );
+        }
         this.menuWarnings = warnings;
         writeMenuCache(normalized);
         this.emit();
-        return { products: normalized, source: 'live', warnings };
+        return { products: normalized, source: 'live', warnings, apiOutdated };
       }
       throw new Error('Respons menu kosong.');
     } catch {
@@ -603,6 +614,7 @@ class SyncEngine {
         products: cached ? normalizeProducts(cached) : DEFAULT_PRODUCTS,
         source: cached ? 'cache' : 'bundled',
         warnings: this.menuWarnings,
+        apiOutdated: false,
       };
     }
   }

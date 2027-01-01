@@ -49,3 +49,5 @@ export const STORE_INFO = {
   footerLine1: 'Terimakasih telah memilih kami.',
   footerLine2: 'Plastikaa Jl. Seroja No. 26',
 } as const;
+
+export const MIN_API_VERSION = 1;

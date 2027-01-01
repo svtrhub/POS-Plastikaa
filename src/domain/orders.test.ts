@@ -15,6 +15,7 @@ import {
   needsStockAttention,
   skuKey,
 } from './orders';
+import { MIN_API_VERSION } from '../constants';
 import { formatReceiptLines, toEscPosAscii } from '../services/blePrinter';
 import { getSuggestedCashAmounts } from '../components/CashChangeModal';
 import { SalesHistoryItem } from '../types';
@@ -269,5 +270,9 @@ describe('apps-script/Code.gs parsers', () => {
       [{ ts: '2027-02-15 10:00:00', deltaSold: 10 }]
     );
     expect(opnameZero).toEqual({ effectiveBase: 0, sold: 0, lastOpnameDate: '2027-03-01' });
+  });
+
+  it('Code.gs API_VERSION memenuhi MIN_API_VERSION client (F1)', () => {
+    expect(vm.runInContext('API_VERSION', ctx)).toBeGreaterThanOrEqual(MIN_API_VERSION);
   });
 });

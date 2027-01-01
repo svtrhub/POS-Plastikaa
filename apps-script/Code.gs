@@ -5,6 +5,7 @@
  * Extensions -> Apps Script -> paste seluruh file ini
  * Update deployment: Deploy -> Manage deployments -> Edit (ikon pensil) -> Version: New version -> Deploy
  * (URL /exec tetap sama.)
+ * Naikkan API_VERSION setiap kali kontrak API berubah, lalu Deploy -> New version.
  *
  * Catatan zona waktu:
  * Pastikan appsscript.json memakai "timeZone": "Asia/Makassar" (sesuai lokasi toko).
@@ -25,6 +26,7 @@ const PROOF_FOLDER_NAME = 'Bukti QRIS';
 const MAX_PHOTO_BYTES = 2 * 1024 * 1024; // 2 MB cap
 const DEDUPE_TAIL_ROWS = 500;
 const LAST_SEQ_PROP = 'LAST_REF_SEQ';
+const API_VERSION = 1; // Naikkan bersamaan dengan MIN_API_VERSION di src/constants.ts bila kontrak API berubah
 
 function safeCell_(val) {
   const str = String(val == null ? '' : val);
@@ -745,6 +747,7 @@ function saveProofPhoto_(base64Data, mimeType, receiptNo) {
 }
 
 function jsonResponse_(obj) {
+  obj.api_version = API_VERSION;
   return ContentService.createTextOutput(JSON.stringify(obj)).setMimeType(
     ContentService.MimeType.JSON
   );

@@ -282,7 +282,12 @@ export default function App() {
       if (savedQris) setQrisImage(savedQris);
     })();
     void syncEngine.fetchMenu().then((res) => {
-      if (res.source === 'live') applyFetchedProducts(res.products);
+      if (res.source === 'live') {
+        applyFetchedProducts(res.products);
+        if (res.apiOutdated && res.warnings[0]) {
+          showToast(res.warnings[0], 'error');
+        }
+      }
     });
     void syncEngine.fetchOrders().catch(() => {});
     return () => {
@@ -290,7 +295,7 @@ export default function App() {
       unsubPrinter();
       if (toastTimer.current) clearTimeout(toastTimer.current);
     };
-  }, [applyFetchedProducts]);
+  }, [applyFetchedProducts, showToast]);
 
   useEffect(() => {
     const handleBeforeUnload = (e: BeforeUnloadEvent) => {
