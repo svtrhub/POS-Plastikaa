@@ -41,7 +41,7 @@ export const Modal: React.FC<ModalProps> = ({
 
   return (
     <div
-      className="fixed inset-0 z-50 bg-[#141A19]/35 backdrop-blur-[2px] flex items-center justify-center p-4"
+      className="modal-backdrop-in fixed inset-0 z-50 bg-[#141A19]/35 backdrop-blur-[2px] flex items-center justify-center p-4"
       onClick={() => {
         if (!disableClose) onClose();
       }}
@@ -50,7 +50,7 @@ export const Modal: React.FC<ModalProps> = ({
         role="dialog"
         aria-modal="true"
         aria-labelledby={titleId}
-        className={`w-full ${WIDTH_CLASS[maxWidth]} max-h-[90vh] bg-white rounded-2xl border border-[rgba(17,24,23,0.08)] shadow-xl flex flex-col overflow-hidden`}
+        className={`modal-panel-in w-full ${WIDTH_CLASS[maxWidth]} max-h-[90vh] bg-white rounded-2xl border border-[rgba(17,24,23,0.08)] shadow-xl flex flex-col overflow-hidden`}
         onClick={(e) => e.stopPropagation()}
       >
         <div className="h-14 px-5 border-b border-[rgba(17,24,23,0.08)] flex items-center justify-between shrink-0">
@@ -62,7 +62,7 @@ export const Modal: React.FC<ModalProps> = ({
               {title}
             </h2>
             {subtitle && (
-              <div className="font-mono num text-[11px] text-[#889390] truncate">
+              <div className="font-mono num text-[11px] text-[#636E6B] truncate">
                 {subtitle}
               </div>
             )}
@@ -71,7 +71,7 @@ export const Modal: React.FC<ModalProps> = ({
             type="button"
             disabled={disableClose}
             onClick={onClose}
-            className="tactile w-8 h-8 rounded-lg flex items-center justify-center text-[#525E5C] hover:bg-[#ECECE7] shrink-0"
+            className="tactile w-10 h-10 -mr-2 rounded-lg flex items-center justify-center text-[#525E5C] hover:bg-[#ECECE7] shrink-0"
             aria-label="Tutup"
           >
             <X strokeWidth={1.6} className="w-4 h-4" />

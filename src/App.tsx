@@ -665,11 +665,12 @@ export default function App() {
 
           {/* Right Panel: Category chips + Fast product grid */}
           <main className="flex-1 min-w-0 flex flex-col h-full overflow-hidden">
-            <div className="shrink-0 px-4 py-2.5 flex items-center gap-2 overflow-x-auto no-scrollbar bg-[#F5F5F2] border-b border-[rgba(17,24,23,0.08)]">
+            {/* Category bar — h-14 aligns 1:1 with left-side Pesanan header */}
+            <div className="shrink-0 h-14 px-4 flex items-center gap-2 overflow-x-auto no-scrollbar bg-[#F5F5F2] border-b border-[rgba(17,24,23,0.08)]">
               <button
                 type="button"
                 onClick={() => setActiveCategory('ALL')}
-                className={`tactile h-10 px-3.5 rounded-lg text-[13.5px] font-medium shrink-0 border flex items-center gap-2 ${
+                className={`tactile h-10 px-3 rounded-lg text-[13px] font-medium shrink-0 border flex items-center gap-2 ${
                   activeCategory === 'ALL'
                     ? 'bg-[#0A3D4A] text-white border-[#0A3D4A]'
                     : 'bg-white text-[#141A19] border-[rgba(17,24,23,0.08)] hover:border-[rgba(17,24,23,0.16)]'
@@ -678,7 +679,7 @@ export default function App() {
                 <span>Semua</span>
                 <span
                   className={`font-mono num text-[11px] ${
-                    activeCategory === 'ALL' ? 'text-white/75' : 'text-[#889390]'
+                    activeCategory === 'ALL' ? 'text-white/80' : 'text-[#636E6B]'
                   }`}
                 >
                   {products.length}
@@ -692,7 +693,7 @@ export default function App() {
                     key={cat.key}
                     type="button"
                     onClick={() => setActiveCategory(cat.key)}
-                    className={`tactile h-10 px-3.5 rounded-lg text-[13.5px] font-medium shrink-0 border flex items-center gap-2 ${
+                    className={`tactile h-10 px-3 rounded-lg text-[13px] font-medium shrink-0 border flex items-center gap-2 ${
                       active
                         ? 'bg-[#0A3D4A] text-white border-[#0A3D4A]'
                         : 'bg-white text-[#141A19] border-[rgba(17,24,23,0.08)] hover:border-[rgba(17,24,23,0.16)]'
@@ -706,7 +707,7 @@ export default function App() {
                     <span>{cat.label}</span>
                     <span
                       className={`font-mono num text-[11px] ${
-                        active ? 'text-white/75' : 'text-[#889390]'
+                        active ? 'text-white/80' : 'text-[#636E6B]'
                       }`}
                     >
                       {count}
@@ -717,9 +718,9 @@ export default function App() {
             </div>
 
             {/* Product Grid */}
-            <div className="flex-1 min-h-0 scroll-pane p-3.5 sm:p-4 pb-24 md:pb-4">
+            <div className="flex-1 min-h-0 scroll-pane p-4 pb-24 md:pb-4">
               {filteredProducts.length === 0 ? (
-                <div className="h-40 flex items-center justify-center text-[#889390] text-[14px]">
+                <div className="h-40 flex items-center justify-center text-[#636E6B] text-[14px]">
                   Produk tidak ditemukan
                 </div>
               ) : (

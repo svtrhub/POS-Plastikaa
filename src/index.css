@@ -10,7 +10,7 @@
 
   --pk-ink: #141a19;
   --pk-ink-secondary: #525e5c;
-  --pk-ink-muted: #889390;
+  --pk-ink-muted: #636e6b;
 
   --pk-primary: #0a3d4a;
   --pk-primary-active: #062b35;
@@ -20,6 +20,13 @@
   --pk-success-soft: #eaf3ef;
   --pk-danger: #b42318;
   --pk-danger-soft: #fdf2f2;
+}
+
+@media (prefers-contrast: more) {
+  :root {
+    --pk-hairline: rgba(17, 24, 23, 0.28);
+    --pk-hairline-strong: rgba(17, 24, 23, 0.42);
+  }
 }
 
 html,
@@ -43,7 +50,7 @@ body,
   touch-action: manipulation;
   user-select: none;
   -webkit-user-select: none;
-  transition: transform 90ms ease-out, background-color 120ms ease-out, border-color 120ms ease-out, color 120ms ease-out;
+  transition: transform 80ms ease-out, background-color 110ms ease-out, border-color 110ms ease-out, color 110ms ease-out;
 }
 
 .tactile:active:not(:disabled) {
@@ -54,25 +61,54 @@ body,
   touch-action: manipulation;
   user-select: none;
   -webkit-user-select: none;
-  transition: transform 90ms ease-out, border-color 120ms ease-out, background-color 120ms ease-out;
+  transition: transform 75ms ease-out, border-color 110ms ease-out, background-color 90ms ease-out;
 }
 
 .card-tactile:active:not(:disabled) {
-  transform: scale(0.985);
+  transform: scale(0.975);
+  background-color: #f0f0eb;
 }
 
 .keycap {
   touch-action: manipulation;
   user-select: none;
   -webkit-user-select: none;
-  box-shadow: 0 1px 0 rgba(17, 24, 23, 0.08);
+  box-shadow: 0 1.5px 0 rgba(17, 24, 23, 0.12), 0 1px 2px rgba(17, 24, 23, 0.04);
   transition: transform 70ms ease-out, box-shadow 70ms ease-out, background-color 100ms ease-out, border-color 100ms ease-out;
 }
 
 .keycap:active:not(:disabled) {
-  transform: translateY(1px);
+  transform: translateY(1.5px);
   box-shadow: none;
-  background-color: var(--pk-raised);
+  background-color: #e5e5df;
+}
+
+@keyframes modalBackdropIn {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes modalPanelIn {
+  from {
+    opacity: 0;
+    transform: scale(0.97) translateY(4px);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1) translateY(0);
+  }
+}
+
+.modal-backdrop-in {
+  animation: modalBackdropIn 140ms ease-out both;
+}
+
+.modal-panel-in {
+  animation: modalPanelIn 160ms cubic-bezier(0.2, 0.9, 0.2, 1) both;
 }
 
 .header-glass {
@@ -84,13 +120,14 @@ body,
 
 .product-card-perf {
   content-visibility: auto;
-  contain-intrinsic-size: 128px;
+  contain-intrinsic-size: 112px;
 }
 
 .scroll-pane {
   overflow-y: auto;
   -webkit-overflow-scrolling: touch;
   overscroll-behavior: contain;
+  scrollbar-width: thin;
 }
 
 .no-scrollbar::-webkit-scrollbar {
@@ -118,5 +155,9 @@ body,
   .keycap:active:not(:disabled) {
     transform: none !important;
     transition: none !important;
+  }
+  .modal-backdrop-in,
+  .modal-panel-in {
+    animation: none !important;
   }
 }
