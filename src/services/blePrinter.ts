@@ -54,6 +54,7 @@ let deviceName = '';
 let lastError = '';
 let writeChar: MinimalBTCharacteristic | null = null;
 let currentDevice: MinimalBTDevice | null = null;
+let isPrinting = false;
 const listeners = new Set<PrinterListener>();
 
 function emit() {
@@ -251,25 +252,64 @@ export async function disconnectPrinter(): Promise<void> {
   emit();
 }
 
-export async function sendRawBytes(payload: Uint8Array): Promise<number> {
-  if (!writeChar) {
+async function reconnectCurrentDevice(): Promise<MinimalBTCharacteristic> {
+  if (!currentDevice?.gatt) {
     throw new Error('Printer belum terhubung.');
   }
-  const canNoResp =
-    typeof writeChar.writeValueWithoutResponse === 'function' &&
-    Boolean(writeChar.properties.writeWithoutResponse);
+  const server = await currentDevice.gatt.connect();
+  const service = await server.getPrimaryService(SERVICE_UUID);
+  const char = await service.getCharacteristic(WRITE_CHAR_UUID);
+  writeChar = char;
+  status = 'connected';
+  lastError = '';
+  emit();
+  return char;
+}
 
-  const t0 = performance.now();
-  for (let i = 0; i < payload.length; i += CHUNK_SIZE) {
-    const chunk = payload.slice(i, i + CHUNK_SIZE);
-    if (canNoResp && writeChar.writeValueWithoutResponse) {
-      await writeChar.writeValueWithoutResponse(chunk);
-    } else {
-      await writeChar.writeValue(chunk);
-    }
-    await sleep(CHUNK_DELAY_MS);
+export async function sendRawBytes(payload: Uint8Array): Promise<number> {
+  if (isPrinting) {
+    throw new Error('Sedang mencetak struk sebelumnya…');
   }
-  return Math.round(performance.now() - t0);
+  if (!writeChar && !currentDevice?.gatt) {
+    throw new Error('Printer belum terhubung.');
+  }
+
+  isPrinting = true;
+  try {
+    let char = writeChar;
+    if (currentDevice?.gatt && currentDevice.gatt.connected === false) {
+      try {
+        char = await reconnectCurrentDevice();
+      } catch (err) {
+        writeChar = null;
+        status = 'disconnected';
+        lastError = err instanceof Error ? err.message : 'Koneksi printer terputus.';
+        emit();
+        throw new Error('Printer terputus. Ketuk RPP02N untuk sambung ulang.');
+      }
+    }
+    if (!char) {
+      throw new Error('Printer belum terhubung.');
+    }
+
+    const canNoResp =
+      typeof char.writeValueWithoutResponse === 'function' &&
+      Boolean(char.properties.writeWithoutResponse);
+
+    const t0 = performance.now();
+    for (let i = 0; i < payload.length; i += CHUNK_SIZE) {
+      const chunk = payload.slice(i, i + CHUNK_SIZE);
+      if (canNoResp && char.writeValueWithoutResponse) {
+        await char.writeValueWithoutResponse(chunk);
+      } else {
+        await char.writeValue(chunk);
+      }
+      await sleep(CHUNK_DELAY_MS);
+    }
+    return Math.round(performance.now() - t0);
+  } finally {
+    isPrinting = false;
+  }
 }
 
 export async function printOrderReceipt(order: PrintableOrder): Promise<number> {

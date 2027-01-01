@@ -10,6 +10,7 @@ import {
   X,
 } from 'lucide-react';
 import { PrinterStatus } from '../services/blePrinter';
+import { isAllowedApiUrl } from '../services/syncEngine';
 import { compressImageFile } from '../utils/imageCompress';
 
 interface SettingsModalProps {
@@ -54,10 +55,21 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   onNotify,
 }) => {
   const [urlDraft, setUrlDraft] = useState(apiUrl);
+  const [urlError, setUrlError] = useState('');
 
   useEffect(() => {
     setUrlDraft(apiUrl);
+    setUrlError('');
   }, [apiUrl, isOpen]);
+
+  useEffect(() => {
+    if (!isOpen) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [isOpen, onClose]);
 
   if (!isOpen) return null;
 
@@ -82,11 +94,17 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
       onClick={onClose}
     >
       <div
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="settings-title"
         className="w-full max-w-md max-h-[90vh] bg-white rounded-2xl border border-[rgba(17,24,23,0.08)] shadow-xl flex flex-col overflow-hidden"
         onClick={(e) => e.stopPropagation()}
       >
         <div className="h-14 px-5 border-b border-[rgba(17,24,23,0.08)] flex items-center justify-between shrink-0">
-          <h2 className="text-[15px] font-semibold tracking-[-0.01em] text-[#141A19]">
+          <h2
+            id="settings-title"
+            className="text-[15px] font-semibold tracking-[-0.01em] text-[#141A19]"
+          >
             Pengaturan
           </h2>
           <button
@@ -196,15 +214,34 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
             </div>
             <input
               type="url"
+              name="apiUrl"
+              aria-label="URL Google Apps Script"
+              autoComplete="off"
+              spellCheck={false}
               value={urlDraft}
-              onChange={(e) => setUrlDraft(e.target.value)}
-              placeholder="https://script.google.com/macros/s/.../exec"
-              className="w-full h-10 px-3 rounded-lg bg-[#F5F5F2] border border-[rgba(17,24,23,0.1)] font-mono text-[12px] text-[#141A19] focus:outline-none focus:bg-white focus:border-[#0A3D4A]"
+              onChange={(e) => {
+                setUrlDraft(e.target.value);
+                if (urlError) setUrlError('');
+              }}
+              placeholder="https://script.google.com/macros/s/…/exec"
+              className="w-full h-10 px-3 rounded-lg bg-[#F5F5F2] border border-[rgba(17,24,23,0.1)] font-mono text-[12px] text-[#141A19] focus:outline-none focus:bg-white focus-visible:border-[#0A3D4A] focus-visible:ring-2 focus-visible:ring-[#0A3D4A]/15"
             />
+            {urlError && (
+              <div className="text-[12px] text-[#B42318]" role="alert">
+                {urlError}
+              </div>
+            )}
             <div className="grid grid-cols-2 gap-2">
               <button
                 type="button"
-                onClick={() => onSaveApiUrl(urlDraft)}
+                onClick={() => {
+                  if (!isAllowedApiUrl(urlDraft)) {
+                    setUrlError('URL harus menggunakan HTTPS script.google.com');
+                    return;
+                  }
+                  setUrlError('');
+                  onSaveApiUrl(urlDraft);
+                }}
                 className="tactile h-9 rounded-lg bg-[#0A3D4A] active:bg-[#062B35] text-white text-[13px] font-medium"
               >
                 Simpan URL

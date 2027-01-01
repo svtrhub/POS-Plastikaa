@@ -17,6 +17,25 @@ export function formatDisplayDateTime(timestamp: string): string {
   return `${m[3]}/${m[2]}/${m[1]} ${m[4]}:${m[5]}`;
 }
 
+function getDeviceTag(): string {
+  const key = 'PLASTIKAA_DEV_ID';
+  const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+  try {
+    const existing = localStorage.getItem(key);
+    if (existing && /^[A-Z0-9]{2}$/.test(existing)) return existing;
+    const tag =
+      chars[Math.floor(Math.random() * chars.length)] +
+      chars[Math.floor(Math.random() * chars.length)];
+    localStorage.setItem(key, tag);
+    return tag;
+  } catch {
+    return (
+      chars[Math.floor(Math.random() * chars.length)] +
+      chars[Math.floor(Math.random() * chars.length)]
+    );
+  }
+}
+
 export function generateOrderId(date = new Date()): string {
   const pad = (n: number) => String(n).padStart(2, '0');
   const rand = Math.random().toString(36).slice(2, 6).toUpperCase();
@@ -34,5 +53,5 @@ export function generateReceiptNo(date = new Date()): string {
   } catch {
     seq = Math.floor(Date.now() % 10000);
   }
-  return `PLT-${stamp}-${String(seq).padStart(4, '0')}`;
+  return `PLT-${stamp}-${String(seq).padStart(4, '0')}-${getDeviceTag()}`;
 }

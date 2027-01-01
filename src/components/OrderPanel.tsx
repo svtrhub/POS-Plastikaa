@@ -151,13 +151,7 @@ export const OrderPanel: React.FC<OrderPanelProps> = ({
             return (
               <div
                 key={item.productId}
-                onClick={() => {
-                  onSelectLine(item.productId);
-                  onModeChange('qty');
-                }}
-                role="button"
-                tabIndex={0}
-                className={`tactile relative px-4 py-3 flex items-start gap-3 cursor-pointer ${
+                className={`relative flex items-start ${
                   isSelected
                     ? 'bg-[#EEF5F5]'
                     : 'bg-white hover:bg-[#F5F5F2]/60'
@@ -169,39 +163,43 @@ export const OrderPanel: React.FC<OrderPanelProps> = ({
                     className="absolute left-0 top-0 bottom-0 w-[2px] bg-[#0A3D4A]"
                   />
                 )}
-                <span
-                  className={`num min-w-[24px] text-[13px] font-semibold pt-0.5 ${
-                    isSelected ? 'text-[#0A3D4A]' : 'text-[#141A19]'
-                  }`}
+                <button
+                  type="button"
+                  onClick={() => {
+                    onSelectLine(item.productId);
+                    onModeChange('qty');
+                  }}
+                  className="tactile flex-1 min-w-0 px-4 py-3 flex items-start gap-3 text-left focus:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[#0A3D4A]/30"
                 >
-                  {item.qty}
-                </span>
-                <div className="flex-1 min-w-0">
-                  <div className="text-[13px] font-medium text-[#141A19] leading-[1.35] line-clamp-2">
-                    {item.name}
+                  <span
+                    className={`num min-w-[24px] text-[13px] font-semibold pt-0.5 ${
+                      isSelected ? 'text-[#0A3D4A]' : 'text-[#141A19]'
+                    }`}
+                  >
+                    {item.qty}
+                  </span>
+                  <div className="flex-1 min-w-0">
+                    <div className="text-[13px] font-medium text-[#141A19] leading-[1.35] line-clamp-2">
+                      {item.name}
+                    </div>
+                    <div className="num text-[12px] text-[#889390] mt-0.5">
+                      {formatNumber(item.unit_price)}
+                    </div>
                   </div>
-                  <div className="num text-[12px] text-[#889390] mt-0.5">
-                    {formatNumber(item.unit_price)}
-                  </div>
-                </div>
-                <div className="flex flex-col items-end gap-1.5 shrink-0">
-                  <span className="num text-[13px] font-medium text-[#141A19]">
+                  <span className="num text-[13px] font-medium text-[#141A19] shrink-0 pt-0.5">
                     {formatNumber(lineTotal)}
                   </span>
-                  {isSelected && (
-                    <button
-                      type="button"
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        onRemoveLine(item.productId);
-                      }}
-                      className="tactile w-6 h-6 rounded-md text-[#889390] hover:text-[#B42318] hover:bg-[#FDF2F2] flex items-center justify-center"
-                      aria-label={`Hapus ${item.name}`}
-                    >
-                      <X strokeWidth={1.6} className="w-3.5 h-3.5" />
-                    </button>
-                  )}
-                </div>
+                </button>
+                {isSelected && (
+                  <button
+                    type="button"
+                    onClick={() => onRemoveLine(item.productId)}
+                    className="tactile mr-3 mt-3 w-7 h-7 rounded-md text-[#889390] hover:text-[#B42318] hover:bg-[#FDF2F2] flex items-center justify-center shrink-0 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#0A3D4A]/30"
+                    aria-label={`Hapus ${item.name}`}
+                  >
+                    <X strokeWidth={1.6} className="w-3.5 h-3.5" aria-hidden="true" />
+                  </button>
+                )}
               </div>
             );
           })
@@ -217,15 +215,16 @@ export const OrderPanel: React.FC<OrderPanelProps> = ({
           </div>
         )}
         {discount > 0 && (
-          <div
+          <button
+            type="button"
             onClick={() => onModeChange('diskon')}
-            className={`flex items-center justify-between text-[12px] font-medium mb-1.5 cursor-pointer rounded px-1 -mx-1 ${
+            className={`w-full flex items-center justify-between text-[12px] font-medium mb-1.5 rounded px-1 -mx-1 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#0A3D4A]/30 ${
               numpadMode === 'diskon' ? 'bg-[#EEF5F5] text-[#0A3D4A]' : 'text-[#B42318]'
             }`}
           >
             <span>Diskon</span>
             <span className="num">-{formatRupiah(discount)}</span>
-          </div>
+          </button>
         )}
         <div className="flex items-baseline justify-between">
           <span className="text-[14px] font-medium text-[#525E5C]">Total</span>
@@ -372,6 +371,8 @@ export const OrderPanel: React.FC<OrderPanelProps> = ({
                 <img
                   src={photoBase64}
                   alt="Bukti QRIS"
+                  width={24}
+                  height={24}
                   className="w-6 h-6 rounded object-cover"
                 />
                 <Eye strokeWidth={1.6} className="w-4 h-4 text-[#1B6B52]" />
@@ -437,15 +438,21 @@ export const OrderPanel: React.FC<OrderPanelProps> = ({
           }`}
         >
           <span className="flex items-center gap-2">
-            <Printer strokeWidth={1.6} className="w-4 h-4" />
+            {isSubmitting ? (
+              <Loader2 strokeWidth={1.6} className="w-4 h-4 animate-spin" aria-hidden="true" />
+            ) : (
+              <Printer strokeWidth={1.6} className="w-4 h-4" aria-hidden="true" />
+            )}
             <span>
-              {!hasItems
-                ? 'Pilih produk'
-                : needsPhoto
-                  ? 'Wajib foto QRIS'
-                  : isPrinterConnected
-                    ? 'Bayar & Cetak'
-                    : 'Simpan pesanan'}
+              {isSubmitting
+                ? 'Menyimpan…'
+                : !hasItems
+                  ? 'Pilih produk'
+                  : needsPhoto
+                    ? 'Wajib foto QRIS'
+                    : isPrinterConnected
+                      ? 'Bayar & Cetak'
+                      : 'Simpan pesanan'}
             </span>
           </span>
           <span className="num font-semibold">{formatRupiah(netTotal)}</span>

@@ -11,6 +11,16 @@ const PESANAN_SHEET_ID = '1g0oDYwxfY05KShL2G1SWUjhES2qYa7IUUOx_doDFi0g';
 const MAIN_FOLDER_ID = '1foMG0VsshpLGJqyj7HMR-HfHtWWJfgW5';
 const PROOF_FOLDER_NAME = 'Bukti QRIS';
 
+const MAX_PHOTO_BYTES = 2 * 1024 * 1024; // 2 MB cap
+
+function safeCell_(val) {
+  const str = String(val == null ? '' : val);
+  if (/^[=+\-@\t\r]/.test(str)) {
+    return "'" + str;
+  }
+  return str;
+}
+
 function doGet(e) {
   try {
     const products = readProducts_();
@@ -62,7 +72,8 @@ function doPost(e) {
       throw new Error('Pesanan kosong.');
     }
 
-    const paymentMethod = String(payload.payment_method || 'Tunai');
+    const rawMethod = String(payload.payment_method || 'Tunai');
+    const paymentMethod = rawMethod === 'QRIS' ? 'QRIS' : 'Tunai';
     const discountTotal = Math.max(0, Number(payload.discount_total || 0));
     const grossTotal = items.reduce(function (sum, item) {
       return sum + Number(item.qty || 1) * Number(item.unit_price || 0);
@@ -91,16 +102,16 @@ function doPost(e) {
       .join('\n');
 
     sheet.appendRow([
-      refOrder,      // A: Nomor Ref. Order
-      timestamp,     // B: Tanggal
-      'Plastikaa',   // C: POS
-      receiptNo,     // D: Nomor Struk
-      detailLines,   // E: Detail Produk (1 sel multi-baris per pesanan)
-      netTotal,      // F: Total
-      paymentMethod, // G: Pembayaran
-      'Lunas',       // H: Status
-      discountTotal, // I: Diskon
-      photoUrl,      // J: Bukti QRIS
+      refOrder,                    // A: Nomor Ref. Order
+      safeCell_(timestamp),        // B: Tanggal
+      'Plastikaa',                 // C: POS
+      safeCell_(receiptNo),        // D: Nomor Struk
+      safeCell_(detailLines),      // E: Detail Produk (1 sel multi-baris per pesanan)
+      netTotal,                    // F: Total
+      safeCell_(paymentMethod),    // G: Pembayaran
+      'Lunas',                     // H: Status
+      discountTotal,               // I: Diskon
+      photoUrl,                    // J: Bukti QRIS
     ]);
 
     if (receiptNo) {
@@ -203,15 +214,22 @@ function getNextRefOrder_(sheet) {
 }
 
 function saveProofPhoto_(base64Data, mimeType, receiptNo) {
+  const safeMime = mimeType === 'image/png' ? 'image/png' : 'image/jpeg';
+  const ext = safeMime === 'image/png' ? '.png' : '.jpg';
+  const clean = base64Data.replace(/^data:image\/[a-zA-Z0-9.+-]+;base64,/, '');
+  const bytes = Utilities.base64Decode(clean);
+  if (bytes.length > MAX_PHOTO_BYTES) {
+    throw new Error('Ukuran foto terlalu besar (maks 2 MB).');
+  }
+
   const parent = DriveApp.getFolderById(MAIN_FOLDER_ID);
   const existing = parent.getFoldersByName(PROOF_FOLDER_NAME);
   const folder = existing.hasNext() ? existing.next() : parent.createFolder(PROOF_FOLDER_NAME);
 
-  const clean = base64Data.replace(/^data:image\/[a-zA-Z0-9.+-]+;base64,/, '');
-  const bytes = Utilities.base64Decode(clean);
+  const safeReceipt = String(receiptNo || 'POS').replace(/[^a-zA-Z0-9_-]/g, '');
   const stamp = Utilities.formatDate(new Date(), Session.getScriptTimeZone(), 'yyyyMMdd_HHmmss');
-  const fileName = stamp + '_' + receiptNo + '.jpg';
-  const blob = Utilities.newBlob(bytes, mimeType, fileName);
+  const fileName = stamp + '_' + safeReceipt + ext;
+  const blob = Utilities.newBlob(bytes, safeMime, fileName);
   const file = folder.createFile(blob);
   file.setSharing(DriveApp.Access.ANYONE_WITH_LINK, DriveApp.Permission.VIEW);
   return file.getUrl();

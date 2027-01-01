@@ -60,7 +60,7 @@ export const Header: React.FC<HeaderProps> = ({
     syncText = `Retry (${queueLength})`;
     syncDotColor = '#B42318';
   } else if (isSyncing) {
-    syncText = queueLength > 0 ? `Sync (${queueLength})` : 'Sync';
+    syncText = queueLength > 0 ? `Sync (${queueLength})…` : 'Sync…';
     syncDotColor = '#0A3D4A';
   } else if (queueLength > 0) {
     syncText = `Antre (${queueLength})`;
@@ -117,13 +117,15 @@ export const Header: React.FC<HeaderProps> = ({
             />
             <input
               type="search"
+              name="search"
+              aria-label="Cari produk"
               value={searchQuery}
               onChange={(e) => onSearchChange(e.target.value)}
-              placeholder="Cari nama / SKU"
+              placeholder="Cari nama / SKU…"
               autoComplete="off"
               autoCorrect="off"
               spellCheck={false}
-              className="w-full h-9 pl-9 pr-8 rounded-lg bg-white border border-[rgba(17,24,23,0.1)] text-[13px] text-[#141A19] placeholder:text-[#889390] focus:outline-none focus:border-[#0A3D4A] focus:ring-2 focus:ring-[#0A3D4A]/10"
+              className="w-full h-9 pl-9 pr-8 rounded-lg bg-white border border-[rgba(17,24,23,0.1)] text-[13px] text-[#141A19] placeholder:text-[#889390] focus:outline-none focus-visible:border-[#0A3D4A] focus-visible:ring-2 focus-visible:ring-[#0A3D4A]/15"
             />
             {searchQuery && (
               <button
@@ -158,7 +160,7 @@ export const Header: React.FC<HeaderProps> = ({
               />
             )}
             <span className="hidden md:inline">
-              {isConnected ? printerName || 'RPP02N' : isConnecting ? 'Konek' : 'RPP02N'}
+              {isConnected ? printerName || 'RPP02N' : isConnecting ? 'Konek…' : 'RPP02N'}
             </span>
           </button>
 

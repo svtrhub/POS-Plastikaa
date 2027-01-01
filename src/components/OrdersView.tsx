@@ -1,5 +1,5 @@
 import React from 'react';
-import { Eye, Printer } from 'lucide-react';
+import { ExternalLink, Eye, Printer } from 'lucide-react';
 import { SalesHistoryItem } from '../types';
 import { formatDisplayDateTime, formatRupiah } from '../utils/format';
 
@@ -53,7 +53,12 @@ export const OrdersView: React.FC<OrdersViewProps> = ({
       ) : (
         <div className="flex flex-col gap-3">
           {history.map((order) => {
-            const photo = order.photo_url || order.photo_base64 || '';
+            const localPhoto = order.photo_base64 && order.photo_base64.startsWith('data:image/')
+              ? order.photo_base64
+              : '';
+            const drivePhotoUrl = order.photo_url && order.photo_url.startsWith('https://')
+              ? order.photo_url
+              : '';
             const statusDot = order.is_local_pending ? '#A86424' : '#1B6B52';
             const statusLabel = order.is_local_pending ? 'Antre' : 'Tersinkron';
             return (
@@ -110,16 +115,26 @@ export const OrdersView: React.FC<OrdersViewProps> = ({
                 </div>
 
                 <div className="flex items-center justify-end gap-2 pt-1">
-                  {photo && (
+                  {localPhoto ? (
                     <button
                       type="button"
-                      onClick={() => onViewPhoto(photo)}
+                      onClick={() => onViewPhoto(localPhoto)}
                       className="keycap h-8 px-3 rounded-lg border border-[rgba(17,24,23,0.1)] bg-white text-[#141A19] text-[12px] font-medium flex items-center gap-1.5"
                     >
-                      <Eye strokeWidth={1.6} className="w-4 h-4 text-[#525E5C]" />
+                      <Eye strokeWidth={1.6} className="w-4 h-4 text-[#525E5C]" aria-hidden="true" />
                       <span>Foto</span>
                     </button>
-                  )}
+                  ) : drivePhotoUrl ? (
+                    <a
+                      href={drivePhotoUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="keycap h-8 px-3 rounded-lg border border-[rgba(17,24,23,0.1)] bg-white text-[#141A19] text-[12px] font-medium flex items-center gap-1.5"
+                    >
+                      <ExternalLink strokeWidth={1.6} className="w-3.5 h-3.5 text-[#525E5C]" aria-hidden="true" />
+                      <span>Bukti</span>
+                    </a>
+                  ) : null}
                   <button
                     type="button"
                     disabled={!isPrinterConnected}

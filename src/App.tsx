@@ -167,6 +167,29 @@ export default function App() {
   const netTotal = Math.max(0, grossTotal - clampedDiscount);
   const totalQty = useMemo(() => orderItems.reduce((sum, i) => sum + i.qty, 0), [orderItems]);
 
+  useEffect(() => {
+    const handleBeforeUnload = (e: BeforeUnloadEvent) => {
+      if (orderItems.length > 0 || syncState.queue.length > 0) {
+        e.preventDefault();
+        e.returnValue = '';
+      }
+    };
+    window.addEventListener('beforeunload', handleBeforeUnload);
+    return () => window.removeEventListener('beforeunload', handleBeforeUnload);
+  }, [orderItems.length, syncState.queue.length]);
+
+  useEffect(() => {
+    if (!isQrisModalOpen && !photoViewerUrl) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setIsQrisModalOpen(false);
+        setPhotoViewerUrl('');
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [isQrisModalOpen, photoViewerUrl]);
+
   const handleAddProduct = useCallback((product: Product) => {
     playTone('tap');
     setCart((prev) => ({
@@ -602,10 +625,15 @@ export default function App() {
         onClose={() => setIsSettingsOpen(false)}
         apiUrl={syncState.apiUrl}
         onSaveApiUrl={(url) => {
-          void syncEngine.setApiUrl(url).then(() => {
-            showToast('URL Apps Script disimpan.');
-            void handleSyncMenu();
-          });
+          void syncEngine
+            .setApiUrl(url)
+            .then(() => {
+              showToast('URL Apps Script disimpan');
+              void handleSyncMenu();
+            })
+            .catch((err) => {
+              showToast(err instanceof Error ? err.message : 'URL tidak valid', 'error');
+            });
         }}
         onSyncMenu={() => void handleSyncMenu()}
         isSyncingMenu={isSyncingMenu}
@@ -636,6 +664,9 @@ export default function App() {
           onClick={() => setIsQrisModalOpen(false)}
         >
           <div
+            role="dialog"
+            aria-modal="true"
+            aria-label="QRIS Plastikaa"
             className="bg-white rounded-2xl border border-[rgba(17,24,23,0.08)] p-4 max-w-sm w-full flex flex-col items-center gap-3 shadow-xl"
             onClick={(e) => e.stopPropagation()}
           >
@@ -643,6 +674,7 @@ export default function App() {
               <span className="font-semibold text-[15px] text-[#141A19]">QRIS Plastikaa</span>
               <button
                 type="button"
+                aria-label="Tutup QRIS"
                 onClick={() => setIsQrisModalOpen(false)}
                 className="tactile w-8 h-8 rounded-lg flex items-center justify-center text-[#525E5C] hover:bg-[#ECECE7]"
               >
@@ -658,12 +690,18 @@ export default function App() {
       )}
 
       {/* Photo Proof Viewer Modal */}
-      {photoViewerUrl && (
+      {photoViewerUrl && photoViewerUrl.startsWith('data:image/') && (
         <div
           className="fixed inset-0 z-50 bg-[#141A19]/70 flex items-center justify-center p-4"
           onClick={() => setPhotoViewerUrl('')}
         >
-          <div className="relative max-w-lg w-full" onClick={(e) => e.stopPropagation()}>
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-label="Bukti QRIS"
+            className="relative max-w-lg w-full"
+            onClick={(e) => e.stopPropagation()}
+          >
             <button
               type="button"
               onClick={() => setPhotoViewerUrl('')}
@@ -683,7 +721,11 @@ export default function App() {
 
       {/* Compact Toast */}
       {toast && (
-        <div className="fixed top-[64px] left-1/2 -translate-x-1/2 z-50 max-w-[92vw]">
+        <div
+          role="status"
+          aria-live="polite"
+          className="fixed top-[64px] left-1/2 -translate-x-1/2 z-50 max-w-[92vw]"
+        >
           <div
             className={`px-3.5 py-2 rounded-lg shadow-lg border text-[13px] font-medium flex items-center gap-3 ${
               toast.kind === 'error'

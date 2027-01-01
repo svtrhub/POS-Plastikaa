@@ -18,7 +18,7 @@ const ProductCardBase: React.FC<ProductCardProps> = ({ product, qty, onAdd }) =>
     <button
       type="button"
       onClick={() => onAdd(product)}
-      className={`card-tactile product-card-perf relative text-left bg-white rounded-xl overflow-hidden flex flex-col justify-between min-h-[108px] p-3 border focus:outline-none focus:ring-2 focus:ring-[#0A3D4A]/20 ${
+      className={`card-tactile product-card-perf relative text-left bg-white rounded-xl overflow-hidden flex flex-col justify-between min-h-[108px] p-3 border focus:outline-none focus-visible:ring-2 focus-visible:ring-[#0A3D4A]/30 ${
         inCart
           ? 'border-[#0A3D4A]/35 bg-[#FDFEFE]'
           : 'border-[rgba(17,24,23,0.08)] hover:border-[rgba(17,24,23,0.16)]'
