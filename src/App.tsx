@@ -15,7 +15,6 @@ import {
   computeSoldBySku,
   getRefundInfo,
   matchesTokens,
-  needsStockAttention,
   skuKey,
 } from './domain/orders';
 import { useCart } from './hooks/useCart';
@@ -220,11 +219,6 @@ export default function App() {
       visibleCategories: [...CATEGORIES, ...extras].filter((c) => (counts[c.key] || 0) > 0),
     };
   }, [liveProducts]);
-
-  const lowStockCount = useMemo(
-    () => liveProducts.filter((p) => needsStockAttention(p.stock, p.trackInventory)).length,
-    [liveProducts]
-  );
 
   const filteredProducts = useMemo(() => {
     return indexedProducts.filter((p) => {
@@ -652,8 +646,6 @@ export default function App() {
         queueLength={syncState.queue.length}
         onSyncClick={() => void handleSyncClick()}
         onOpenSettings={() => setIsSettingsOpen(true)}
-        ordersCount={syncState.history.length}
-        lowStockCount={lowStockCount}
       />
 
       {activeTab === 'kasir' ? (

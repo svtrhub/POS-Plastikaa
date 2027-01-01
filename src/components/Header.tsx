@@ -28,8 +28,6 @@ interface HeaderProps {
   queueLength: number;
   onSyncClick: () => void;
   onOpenSettings: () => void;
-  ordersCount: number;
-  lowStockCount: number;
 }
 
 export const Header: React.FC<HeaderProps> = ({
@@ -47,8 +45,6 @@ export const Header: React.FC<HeaderProps> = ({
   queueLength,
   onSyncClick,
   onOpenSettings,
-  ordersCount,
-  lowStockCount,
 }) => {
   const isConnected = printerStatus === 'connected';
   const isConnecting = printerStatus === 'connecting';
@@ -111,38 +107,24 @@ export const Header: React.FC<HeaderProps> = ({
           <button
             type="button"
             onClick={() => onTabChange('pesanan')}
-            className={`tactile h-9 px-2.5 sm:px-3 rounded-[6px] text-[13px] font-medium flex items-center gap-1.5 ${
+            className={`tactile h-9 px-2.5 sm:px-3 rounded-[6px] text-[13px] font-medium ${
               activeTab === 'pesanan'
                 ? 'bg-white text-[#141A19] shadow-[0_1px_2px_rgba(17,24,23,0.08)]'
                 : 'text-[#525E5C] hover:text-[#141A19]'
             }`}
           >
-            <span>Pesanan</span>
-            {ordersCount > 0 && (
-              <span className="font-mono num text-[11px] font-normal text-[#636E6B] hidden sm:inline">
-                {ordersCount}
-              </span>
-            )}
+            Pesanan
           </button>
           <button
             type="button"
             onClick={() => onTabChange('stok')}
-            title={lowStockCount > 0 ? `${lowStockCount} produk stok menipis atau habis` : 'Stok'}
-            className={`tactile h-9 px-2.5 sm:px-3 rounded-[6px] text-[13px] font-medium flex items-center gap-1.5 ${
+            className={`tactile h-9 px-2.5 sm:px-3 rounded-[6px] text-[13px] font-medium ${
               activeTab === 'stok'
                 ? 'bg-white text-[#141A19] shadow-[0_1px_2px_rgba(17,24,23,0.08)]'
                 : 'text-[#525E5C] hover:text-[#141A19]'
             }`}
           >
-            <span>Stok</span>
-            {lowStockCount > 0 && (
-              <span
-                className="font-mono num text-[11px] font-normal hidden sm:inline"
-                style={{ color: '#A86424' }}
-              >
-                {lowStockCount}
-              </span>
-            )}
+            Stok
           </button>
         </nav>
 
