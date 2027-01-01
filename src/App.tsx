@@ -446,7 +446,7 @@ export default function App() {
   };
 
   return (
-    <div className="h-full flex flex-col bg-[#F4F6F8]">
+    <div className="h-full flex flex-col bg-[#F5F5F2]">
       <Header
         activeTab={activeTab}
         onTabChange={setActiveTab}
@@ -478,20 +478,27 @@ export default function App() {
             <OrderPanel {...orderPanelProps} />
           </div>
 
-          {/* Right Panel: Category pills + Fast product grid */}
+          {/* Right Panel: Category chips + Fast product grid */}
           <main className="flex-1 min-w-0 flex flex-col h-full overflow-hidden">
-            {/* Category bar */}
-            <div className="shrink-0 px-3 py-2 flex items-center gap-1.5 overflow-x-auto no-scrollbar bg-[#F4F6F8] border-b border-[#E2E8F0]">
+            {/* Quiet Category Bar with muted 6px dots */}
+            <div className="shrink-0 px-4 py-2.5 flex items-center gap-2 overflow-x-auto no-scrollbar bg-[#F5F5F2] border-b border-[rgba(17,24,23,0.08)]">
               <button
                 type="button"
                 onClick={() => setActiveCategory('ALL')}
-                className={`tactile h-9 px-3.5 rounded-lg text-[13px] font-semibold shrink-0 border ${
+                className={`tactile h-9 px-3 rounded-lg text-[13px] font-medium shrink-0 border flex items-center gap-2 ${
                   activeCategory === 'ALL'
-                    ? 'bg-[#0B3B49] text-white border-[#0B3B49]'
-                    : 'bg-white text-[#334155] border-[#E2E8F0]'
+                    ? 'bg-[#0A3D4A] text-white border-[#0A3D4A]'
+                    : 'bg-white text-[#141A19] border-[rgba(17,24,23,0.08)] hover:border-[rgba(17,24,23,0.16)]'
                 }`}
               >
-                Semua <span className="num opacity-75 ml-1">{products.length}</span>
+                <span>Semua</span>
+                <span
+                  className={`font-mono num text-[11px] ${
+                    activeCategory === 'ALL' ? 'text-white/75' : 'text-[#889390]'
+                  }`}
+                >
+                  {products.length}
+                </span>
               </button>
               {CATEGORIES.map((cat) => {
                 const count = categoryCounts[cat.key] || 0;
@@ -502,27 +509,38 @@ export default function App() {
                     key={cat.key}
                     type="button"
                     onClick={() => setActiveCategory(cat.key)}
-                    style={{
-                      backgroundColor: active ? cat.color : cat.bg,
-                      color: active ? '#FFFFFF' : cat.text,
-                      borderColor: active ? cat.color : 'transparent',
-                    }}
-                    className="tactile h-9 px-3.5 rounded-lg text-[13px] font-semibold shrink-0 border"
+                    className={`tactile h-9 px-3 rounded-lg text-[13px] font-medium shrink-0 border flex items-center gap-2 ${
+                      active
+                        ? 'bg-[#0A3D4A] text-white border-[#0A3D4A]'
+                        : 'bg-white text-[#141A19] border-[rgba(17,24,23,0.08)] hover:border-[rgba(17,24,23,0.16)]'
+                    }`}
                   >
-                    {cat.label} <span className="num opacity-80 ml-1">{count}</span>
+                    <span
+                      aria-hidden="true"
+                      className="w-1.5 h-1.5 rounded-full shrink-0"
+                      style={{ backgroundColor: active ? '#FFFFFF' : cat.color }}
+                    />
+                    <span>{cat.label}</span>
+                    <span
+                      className={`font-mono num text-[11px] ${
+                        active ? 'text-white/75' : 'text-[#889390]'
+                      }`}
+                    >
+                      {count}
+                    </span>
                   </button>
                 );
               })}
             </div>
 
             {/* Product Grid */}
-            <div className="flex-1 min-h-0 scroll-pane p-2.5 sm:p-3 pb-24 md:pb-4">
+            <div className="flex-1 min-h-0 scroll-pane p-3 sm:p-4 pb-24 md:pb-4">
               {filteredProducts.length === 0 ? (
-                <div className="h-40 flex items-center justify-center text-[#94A3B8] text-[14px]">
-                  Produk tidak ditemukan.
+                <div className="h-40 flex items-center justify-center text-[#889390] text-[14px]">
+                  Produk tidak ditemukan
                 </div>
               ) : (
-                <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 gap-2">
+                <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 gap-2.5">
                   {filteredProducts.map((product) => (
                     <ProductCard
                       key={product.id}
@@ -541,13 +559,13 @@ export default function App() {
             <button
               type="button"
               onClick={() => setIsMobileCartOpen(true)}
-              className="tactile w-full h-12 rounded-xl bg-[#0B3B49] text-white font-bold text-[14px] flex items-center justify-between px-4 shadow-lg"
+              className="tactile w-full h-12 rounded-[10px] bg-[#0A3D4A] active:bg-[#062B35] text-white font-medium text-[14px] flex items-center justify-between px-4 shadow-lg"
             >
               <span className="flex items-center gap-2">
-                <ShoppingBag className="w-4 h-4" />
+                <ShoppingBag strokeWidth={1.6} className="w-4 h-4" />
                 <span className="num">{totalQty} item</span>
               </span>
-              <span className="num">{formatRupiah(netTotal)}</span>
+              <span className="num font-semibold">{formatRupiah(netTotal)}</span>
             </button>
           </div>
 
@@ -614,25 +632,25 @@ export default function App() {
       {/* QRIS Display Modal */}
       {isQrisModalOpen && qrisImage && (
         <div
-          className="fixed inset-0 z-50 bg-black/60 flex items-center justify-center p-4"
+          className="fixed inset-0 z-50 bg-[#141A19]/50 flex items-center justify-center p-4"
           onClick={() => setIsQrisModalOpen(false)}
         >
           <div
-            className="bg-white rounded-2xl p-4 max-w-sm w-full flex flex-col items-center gap-3"
+            className="bg-white rounded-2xl border border-[rgba(17,24,23,0.08)] p-4 max-w-sm w-full flex flex-col items-center gap-3 shadow-xl"
             onClick={(e) => e.stopPropagation()}
           >
             <div className="w-full flex items-center justify-between">
-              <span className="font-bold text-[15px] text-[#0B3B49]">QRIS Plastikaa</span>
+              <span className="font-semibold text-[15px] text-[#141A19]">QRIS Plastikaa</span>
               <button
                 type="button"
                 onClick={() => setIsQrisModalOpen(false)}
-                className="tactile w-8 h-8 rounded-lg flex items-center justify-center text-[#64748B]"
+                className="tactile w-8 h-8 rounded-lg flex items-center justify-center text-[#525E5C] hover:bg-[#ECECE7]"
               >
-                <X className="w-4 h-4" />
+                <X strokeWidth={1.6} className="w-4 h-4" />
               </button>
             </div>
             <img src={qrisImage} alt="QRIS Plastikaa" className="w-full rounded-xl object-contain" />
-            <div className="num text-[22px] font-extrabold text-[#0B3B49]">
+            <div className="num text-[22px] font-semibold tracking-[-0.02em] text-[#141A19]">
               {formatRupiah(netTotal)}
             </div>
           </div>
@@ -642,17 +660,17 @@ export default function App() {
       {/* Photo Proof Viewer Modal */}
       {photoViewerUrl && (
         <div
-          className="fixed inset-0 z-50 bg-black/75 flex items-center justify-center p-4"
+          className="fixed inset-0 z-50 bg-[#141A19]/70 flex items-center justify-center p-4"
           onClick={() => setPhotoViewerUrl('')}
         >
           <div className="relative max-w-lg w-full" onClick={(e) => e.stopPropagation()}>
             <button
               type="button"
               onClick={() => setPhotoViewerUrl('')}
-              className="tactile absolute -top-3 -right-3 w-9 h-9 rounded-full bg-white text-[#0F172A] shadow-lg flex items-center justify-center"
+              className="tactile absolute -top-3 -right-3 w-9 h-9 rounded-full bg-white text-[#141A19] shadow-lg flex items-center justify-center"
               aria-label="Tutup foto"
             >
-              <X className="w-4 h-4" />
+              <X strokeWidth={1.6} className="w-4 h-4" />
             </button>
             <img
               src={photoViewerUrl}
@@ -665,12 +683,12 @@ export default function App() {
 
       {/* Compact Toast */}
       {toast && (
-        <div className="fixed top-[62px] left-1/2 -translate-x-1/2 z-50 max-w-[92vw]">
+        <div className="fixed top-[64px] left-1/2 -translate-x-1/2 z-50 max-w-[92vw]">
           <div
-            className={`px-3.5 py-2 rounded-xl shadow-lg border text-[13px] font-semibold flex items-center gap-3 ${
+            className={`px-3.5 py-2 rounded-lg shadow-lg border text-[13px] font-medium flex items-center gap-3 ${
               toast.kind === 'error'
-                ? 'bg-[#FEE2E2] text-[#DC2626] border-[#FCA5A5]'
-                : 'bg-[#0B3B49] text-white border-[#0B3B49]'
+                ? 'bg-[#FDF2F2] text-[#B42318] border-[#B42318]/20'
+                : 'bg-[#141A19] text-white border-[#141A19]'
             }`}
           >
             <span>{toast.message}</span>
@@ -681,7 +699,7 @@ export default function App() {
                   toast.onAction?.();
                   setToast(null);
                 }}
-                className="underline font-bold shrink-0"
+                className="underline font-semibold shrink-0"
               >
                 {toast.actionLabel}
               </button>

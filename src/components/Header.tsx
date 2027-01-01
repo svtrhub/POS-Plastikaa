@@ -1,14 +1,5 @@
 import React from 'react';
-import {
-  Bluetooth,
-  BluetoothConnected,
-  Cloud,
-  CloudOff,
-  Loader2,
-  Menu,
-  Search,
-  X,
-} from 'lucide-react';
+import { Loader2, Menu, Search, X } from 'lucide-react';
 import { PrinterStatus } from '../services/blePrinter';
 
 export type ActiveTab = 'kasir' | 'pesanan';
@@ -51,52 +42,55 @@ export const Header: React.FC<HeaderProps> = ({
   const isConnected = printerStatus === 'connected';
   const isConnecting = printerStatus === 'connecting';
 
-  let syncText = 'Siap';
-  let syncClass = 'bg-[#F1F5F9] text-[#475569] border-[#E2E8F0]';
+  const printerDotColor = isConnected
+    ? '#1B6B52'
+    : isConnecting
+      ? '#0A3D4A'
+      : '#889390';
+
+  let syncText = 'Tersinkron';
+  let syncDotColor = '#1B6B52';
   if (!isOnline) {
     syncText = queueLength > 0 ? `Offline (${queueLength})` : 'Offline';
-    syncClass = 'bg-[#F1F5F9] text-[#475569] border-[#CBD5E1]';
+    syncDotColor = '#889390';
   } else if (!hasApiUrl) {
     syncText = queueLength > 0 ? `Set URL (${queueLength})` : 'Set URL';
-    syncClass = 'bg-[#FEF3E2] text-[#9A5404] border-[#FCD34D]';
+    syncDotColor = '#A86424';
   } else if (hasSyncError) {
     syncText = `Retry (${queueLength})`;
-    syncClass = 'bg-[#FEE2E2] text-[#DC2626] border-[#FCA5A5]';
+    syncDotColor = '#B42318';
   } else if (isSyncing) {
-    syncText = queueLength > 0 ? `Sync (${queueLength})` : 'Sync...';
-    syncClass = 'bg-[#E6F5F6] text-[#0E7C86] border-[#99D6DC]';
+    syncText = queueLength > 0 ? `Sync (${queueLength})` : 'Sync';
+    syncDotColor = '#0A3D4A';
   } else if (queueLength > 0) {
     syncText = `Antre (${queueLength})`;
-    syncClass = 'bg-[#E6F5F6] text-[#0E7C86] border-[#99D6DC]';
-  } else {
-    syncText = 'Tersinkron';
-    syncClass = 'bg-[#E8F7EF] text-[#1E8E5A] border-[#A7DFC2]';
+    syncDotColor = '#0A3D4A';
   }
 
   return (
     <header className="header-glass shrink-0 z-30 pt-[env(safe-area-inset-top,0px)]">
-      <div className="h-[52px] px-3 flex items-center gap-2.5">
+      <div className="h-14 px-4 flex items-center gap-3">
         {/* Brand */}
         <div className="flex items-center gap-2 shrink-0">
           <img
             src="./logo.png"
             alt="Plastikaa"
-            className="w-7 h-7 rounded-lg object-cover border border-[#E2E8F0]"
+            className="w-7 h-7 rounded-lg object-cover border border-[rgba(17,24,23,0.08)]"
           />
-          <span className="font-bold text-[15px] tracking-[-0.02em] text-[#0B3B49] hidden sm:inline">
+          <span className="font-semibold text-[15px] tracking-[-0.015em] text-[#141A19] hidden sm:inline">
             Plastikaa
           </span>
         </div>
 
-        {/* Odoo-style Register / Orders segmented tabs */}
-        <nav className="flex items-center bg-[#E2E8F0]/70 p-0.5 rounded-lg shrink-0">
+        {/* Segmented tabs */}
+        <nav className="flex items-center bg-[#ECECE7] p-1 rounded-[10px] shrink-0">
           <button
             type="button"
             onClick={() => onTabChange('kasir')}
-            className={`tactile h-8 px-3 rounded-md text-[13px] font-semibold ${
+            className={`tactile h-8 px-3 rounded-[6px] text-[13px] font-medium ${
               activeTab === 'kasir'
-                ? 'bg-white text-[#0B3B49] shadow-[0_1px_2px_rgba(15,23,42,0.08)]'
-                : 'text-[#64748B]'
+                ? 'bg-white text-[#141A19] shadow-[0_1px_2px_rgba(17,24,23,0.08)]'
+                : 'text-[#525E5C] hover:text-[#141A19]'
             }`}
           >
             Kasir
@@ -104,43 +98,46 @@ export const Header: React.FC<HeaderProps> = ({
           <button
             type="button"
             onClick={() => onTabChange('pesanan')}
-            className={`tactile h-8 px-3 rounded-md text-[13px] font-semibold flex items-center gap-1.5 ${
+            className={`tactile h-8 px-3 rounded-[6px] text-[13px] font-medium flex items-center gap-1.5 ${
               activeTab === 'pesanan'
-                ? 'bg-white text-[#0B3B49] shadow-[0_1px_2px_rgba(15,23,42,0.08)]'
-                : 'text-[#64748B]'
+                ? 'bg-white text-[#141A19] shadow-[0_1px_2px_rgba(17,24,23,0.08)]'
+                : 'text-[#525E5C] hover:text-[#141A19]'
             }`}
           >
             <span>Pesanan</span>
             {ordersCount > 0 && (
-              <span className="num text-[11px] font-bold px-1.5 py-0.5 rounded-full bg-[#E6F5F6] text-[#0E7C86] leading-none">
+              <span className="font-mono num text-[11px] font-normal text-[#889390]">
                 {ordersCount}
               </span>
             )}
           </button>
         </nav>
 
-        {/* Instant 0ms Search Bar (visible on Kasir) */}
+        {/* Instant Search Bar */}
         {activeTab === 'kasir' ? (
           <div className="relative flex-1 min-w-[120px] max-w-md ml-auto">
-            <Search className="w-4 h-4 text-[#94A3B8] absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+            <Search
+              strokeWidth={1.6}
+              className="w-4 h-4 text-[#889390] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none"
+            />
             <input
               type="search"
               value={searchQuery}
               onChange={(e) => onSearchChange(e.target.value)}
-              placeholder="Cari nama / SKU..."
+              placeholder="Cari nama / SKU"
               autoComplete="off"
               autoCorrect="off"
               spellCheck={false}
-              className="w-full h-9 pl-8 pr-8 rounded-lg bg-[#F1F5F9] border border-[#E2E8F0] text-[13px] text-[#0F172A] placeholder:text-[#94A3B8] focus:outline-none focus:bg-white focus:border-[#0E7C86] focus:ring-2 focus:ring-[#0E7C86]/15"
+              className="w-full h-9 pl-9 pr-8 rounded-lg bg-white border border-[rgba(17,24,23,0.1)] text-[13px] text-[#141A19] placeholder:text-[#889390] focus:outline-none focus:border-[#0A3D4A] focus:ring-2 focus:ring-[#0A3D4A]/10"
             />
             {searchQuery && (
               <button
                 type="button"
                 onClick={() => onSearchChange('')}
                 aria-label="Hapus pencarian"
-                className="tactile w-7 h-7 rounded-md flex items-center justify-center text-[#64748B] hover:bg-[#E2E8F0] absolute right-1 top-1/2 -translate-y-1/2"
+                className="tactile w-7 h-7 rounded-md flex items-center justify-center text-[#525E5C] hover:bg-[#ECECE7] absolute right-1 top-1/2 -translate-y-1/2"
               >
-                <X className="w-3.5 h-3.5" />
+                <X strokeWidth={1.6} className="w-4 h-4" />
               </button>
             )}
           </div>
@@ -148,56 +145,54 @@ export const Header: React.FC<HeaderProps> = ({
           <div className="flex-1" />
         )}
 
-        {/* Right Controls: BLE Status, Sync Status, Settings */}
-        <div className="flex items-center gap-1.5 shrink-0">
+        {/* Quiet status controls */}
+        <div className="flex items-center gap-1 shrink-0">
           <button
             type="button"
             onClick={onPrinterClick}
-            className={`tactile h-8 px-2.5 rounded-lg border text-[12px] font-semibold flex items-center gap-1.5 ${
-              isConnected
-                ? 'bg-[#E8F7EF] text-[#1E8E5A] border-[#A7DFC2]'
-                : isConnecting
-                  ? 'bg-[#E6F5F6] text-[#0E7C86] border-[#99D6DC]'
-                  : 'bg-white text-[#475569] border-[#E2E8F0]'
-            }`}
+            className="tactile h-9 px-2.5 rounded-lg hover:bg-[#ECECE7] text-[13px] font-medium text-[#141A19] flex items-center gap-2"
             title={isConnected ? `Terhubung: ${printerName}` : 'Hubungkan Printer BLE RPP02N'}
           >
             {isConnecting ? (
-              <Loader2 className="w-3.5 h-3.5 animate-spin" />
-            ) : isConnected ? (
-              <BluetoothConnected className="w-3.5 h-3.5" />
+              <Loader2 strokeWidth={1.6} className="w-4 h-4 animate-spin text-[#0A3D4A]" />
             ) : (
-              <Bluetooth className="w-3.5 h-3.5" />
+              <span
+                aria-hidden="true"
+                className="w-1.5 h-1.5 rounded-full shrink-0"
+                style={{ backgroundColor: printerDotColor }}
+              />
             )}
             <span className="hidden md:inline">
-              {isConnected ? printerName || 'RPP02N' : isConnecting ? 'Konek...' : 'RPP02N'}
+              {isConnected ? printerName || 'RPP02N' : isConnecting ? 'Konek' : 'RPP02N'}
             </span>
           </button>
 
           <button
             type="button"
             onClick={onSyncClick}
-            className={`tactile h-8 px-2.5 rounded-lg border text-[12px] font-semibold flex items-center gap-1.5 num ${syncClass}`}
+            className="tactile h-9 px-2.5 rounded-lg hover:bg-[#ECECE7] text-[13px] font-medium text-[#525E5C] flex items-center gap-2 num"
             title="Ketuk untuk sinkronisasi"
           >
             {isSyncing ? (
-              <Loader2 className="w-3.5 h-3.5 animate-spin" />
-            ) : isOnline ? (
-              <Cloud className="w-3.5 h-3.5" />
+              <Loader2 strokeWidth={1.6} className="w-4 h-4 animate-spin text-[#0A3D4A]" />
             ) : (
-              <CloudOff className="w-3.5 h-3.5" />
+              <span
+                aria-hidden="true"
+                className="w-1.5 h-1.5 rounded-full shrink-0"
+                style={{ backgroundColor: syncDotColor }}
+              />
             )}
             <span className="hidden lg:inline">{syncText}</span>
-            {queueLength > 0 && <span className="lg:hidden">{queueLength}</span>}
+            {queueLength > 0 && <span className="lg:hidden font-mono text-[12px]">{queueLength}</span>}
           </button>
 
           <button
             type="button"
             onClick={onOpenSettings}
             aria-label="Pengaturan"
-            className="tactile w-9 h-9 rounded-lg border border-[#E2E8F0] bg-white text-[#334155] flex items-center justify-center"
+            className="tactile w-9 h-9 rounded-lg hover:bg-[#ECECE7] text-[#141A19] flex items-center justify-center"
           >
-            <Menu className="w-4 h-4" />
+            <Menu strokeWidth={1.6} className="w-4 h-4" />
           </button>
         </div>
       </div>

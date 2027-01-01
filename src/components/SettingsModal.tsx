@@ -70,51 +70,52 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
     try {
       const res = await compressImageFile(file, 720, 0.85);
       onSaveQrisImage(res.base64);
-      onNotify('Gambar QRIS disimpan.');
+      onNotify('Gambar QRIS disimpan');
     } catch (err) {
-      onNotify(err instanceof Error ? err.message : 'Gagal membaca QRIS.', 'error');
+      onNotify(err instanceof Error ? err.message : 'Gagal membaca QRIS', 'error');
     }
   };
 
   return (
     <div
-      className="fixed inset-0 z-50 bg-black/40 backdrop-blur-[2px] flex items-center justify-center p-4"
+      className="fixed inset-0 z-50 bg-[#141A19]/35 backdrop-blur-[2px] flex items-center justify-center p-4"
       onClick={onClose}
     >
       <div
-        className="w-full max-w-md max-h-[90vh] bg-white rounded-2xl border border-[#E2E8F0] shadow-2xl flex flex-col overflow-hidden"
+        className="w-full max-w-md max-h-[90vh] bg-white rounded-2xl border border-[rgba(17,24,23,0.08)] shadow-xl flex flex-col overflow-hidden"
         onClick={(e) => e.stopPropagation()}
       >
-        <div className="h-12 px-4 border-b border-[#E2E8F0] flex items-center justify-between shrink-0">
-          <h2 className="text-[15px] font-bold text-[#0B3B49]">Pengaturan</h2>
+        <div className="h-14 px-5 border-b border-[rgba(17,24,23,0.08)] flex items-center justify-between shrink-0">
+          <h2 className="text-[15px] font-semibold tracking-[-0.01em] text-[#141A19]">
+            Pengaturan
+          </h2>
           <button
             type="button"
             onClick={onClose}
-            className="tactile w-8 h-8 rounded-lg flex items-center justify-center text-[#64748B] hover:bg-[#F1F5F9]"
+            className="tactile w-8 h-8 rounded-lg flex items-center justify-center text-[#525E5C] hover:bg-[#ECECE7]"
             aria-label="Tutup"
           >
-            <X className="w-4 h-4" />
+            <X strokeWidth={1.6} className="w-4 h-4" />
           </button>
         </div>
 
-        <div className="scroll-pane p-4 space-y-5">
+        <div className="scroll-pane p-5 space-y-6">
           {/* Printer BLE Section */}
-          <section className="space-y-2.5">
+          <section className="space-y-3">
             <div className="flex items-center justify-between">
-              <h3 className="text-[13px] font-bold text-[#0F172A]">Printer Thermal BLE</h3>
-              <span
-                className={`text-[11px] font-semibold px-2 py-0.5 rounded-full ${
-                  isConnected
-                    ? 'bg-[#E8F7EF] text-[#1E8E5A]'
-                    : 'bg-[#F1F5F9] text-[#64748B]'
-                }`}
-              >
-                {isConnected ? `Terhubung (${printerName || 'RPP02N'})` : 'Terputus'}
+              <h3 className="text-[13px] font-medium text-[#141A19]">Printer thermal BLE</h3>
+              <span className="inline-flex items-center gap-1.5 text-[12px] text-[#525E5C]">
+                <span
+                  aria-hidden="true"
+                  className="w-1.5 h-1.5 rounded-full"
+                  style={{ backgroundColor: isConnected ? '#1B6B52' : '#889390' }}
+                />
+                {isConnected ? printerName || 'RPP02N' : 'Terputus'}
               </span>
             </div>
 
             {printerError && (
-              <div className="text-[12px] text-[#DC2626] bg-[#FEE2E2] rounded-lg px-2.5 py-1.5">
+              <div className="text-[12px] text-[#B42318] bg-[#FDF2F2] border border-[#B42318]/15 rounded-lg px-3 py-2">
                 {printerError}
               </div>
             )}
@@ -124,19 +125,19 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                 <button
                   type="button"
                   onClick={onDisconnectPrinter}
-                  className="tactile h-10 rounded-lg border border-[#FECACA] bg-[#FEE2E2] text-[#DC2626] text-[13px] font-semibold flex items-center justify-center gap-1.5"
+                  className="keycap h-10 rounded-lg border border-[rgba(17,24,23,0.1)] bg-white text-[#B42318] text-[13px] font-medium flex items-center justify-center gap-2"
                 >
-                  <Bluetooth className="w-4 h-4" />
-                  Putuskan
+                  <Bluetooth strokeWidth={1.6} className="w-4 h-4" />
+                  <span>Putuskan</span>
                 </button>
               ) : (
                 <button
                   type="button"
                   onClick={() => onConnectPrinter(false)}
-                  className="tactile h-10 rounded-lg bg-[#0E7C86] text-white text-[13px] font-semibold flex items-center justify-center gap-1.5"
+                  className="tactile h-10 rounded-lg bg-[#0A3D4A] active:bg-[#062B35] text-white text-[13px] font-medium flex items-center justify-center gap-2"
                 >
-                  <BluetoothConnected className="w-4 h-4" />
-                  Connect RPP02N
+                  <BluetoothConnected strokeWidth={1.6} className="w-4 h-4" />
+                  <span>Connect RPP02N</span>
                 </button>
               )}
 
@@ -144,67 +145,67 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                 type="button"
                 disabled={!isConnected}
                 onClick={onTestPrint}
-                className={`tactile h-10 rounded-lg border text-[13px] font-semibold flex items-center justify-center gap-1.5 ${
+                className={`keycap h-10 rounded-lg border text-[13px] font-medium flex items-center justify-center gap-2 ${
                   isConnected
-                    ? 'bg-[#0B3B49] border-[#0B3B49] text-white'
-                    : 'bg-[#F1F5F9] border-[#E2E8F0] text-[#94A3B8] cursor-not-allowed'
+                    ? 'bg-white border-[rgba(17,24,23,0.12)] text-[#141A19]'
+                    : 'bg-[#ECECE7] border-transparent text-[#889390] cursor-not-allowed shadow-none'
                 }`}
               >
-                <Printer className="w-4 h-4" />
-                Test Print
+                <Printer strokeWidth={1.6} className="w-4 h-4" />
+                <span>Test print</span>
               </button>
             </div>
 
-            <div className="flex items-center justify-between gap-2">
+            <div className="flex items-center justify-between gap-2 pt-0.5">
               <button
                 type="button"
                 onClick={() => onConnectPrinter(true)}
-                className="tactile text-[12px] font-semibold text-[#0E7C86] underline-offset-2 hover:underline"
+                className="tactile text-[12px] font-medium text-[#0A3D4A] hover:underline underline-offset-2"
               >
-                Scan semua BLE (fallback)
+                Scan semua BLE
               </button>
               <a
                 href="./test-rpp02n-bluefy.html"
                 target="_blank"
                 rel="noreferrer"
-                className="inline-flex items-center gap-1 text-[12px] font-semibold text-[#64748B] hover:text-[#0B3B49]"
+                className="inline-flex items-center gap-1 text-[12px] text-[#525E5C] hover:text-[#141A19]"
               >
                 <span>Diagnostik</span>
-                <ExternalLink className="w-3 h-3" />
+                <ExternalLink strokeWidth={1.6} className="w-3.5 h-3.5" />
               </a>
             </div>
 
             <label className="flex items-center justify-between pt-1 cursor-pointer">
-              <span className="text-[13px] text-[#334155]">Auto-print saat checkout</span>
+              <span className="text-[13px] text-[#525E5C]">Auto-print saat checkout</span>
               <input
                 type="checkbox"
                 checked={autoPrint}
                 onChange={(e) => onToggleAutoPrint(e.target.checked)}
-                className="w-4 h-4 accent-[#0E7C86]"
+                className="w-4 h-4 accent-[#0A3D4A]"
               />
             </label>
           </section>
 
-          <hr className="border-[#E2E8F0]" />
+          <hr className="border-[rgba(17,24,23,0.08)]" />
 
-          {/* Google Sheets Apps Script */}
-          <section className="space-y-2.5">
+          {/* Google Apps Script */}
+          <section className="space-y-3">
             <div className="flex items-center justify-between">
-              <h3 className="text-[13px] font-bold text-[#0F172A]">Google Apps Script</h3>
-              <span className="num text-[11px] text-[#64748B]">{productCount} produk</span>
+              <h3 className="text-[13px] font-medium text-[#141A19]">Google Apps Script</h3>
+              <span className="font-mono num text-[12px] text-[#889390]">{productCount} produk</span>
             </div>
             <input
               type="url"
               value={urlDraft}
               onChange={(e) => setUrlDraft(e.target.value)}
               placeholder="https://script.google.com/macros/s/.../exec"
-              className="w-full h-10 px-3 rounded-lg bg-[#F8FAFC] border border-[#E2E8F0] text-[12px] text-[#0F172A] focus:outline-none focus:border-[#0E7C86]"
+              className="w-full h-10 px-3 rounded-lg bg-[#F5F5F2] border border-[rgba(17,24,23,0.1)] font-mono text-[12px] text-[#141A19] focus:outline-none focus:bg-white focus:border-[#0A3D4A]"
             />
             <div className="grid grid-cols-2 gap-2">
               <button
                 type="button"
                 onClick={() => onSaveApiUrl(urlDraft)}
-                className="tactile h-9 rounded-lg bg-[#0B3B49] text-white text-[13px] font-semibold"
+                className="tactile h-9 rounded-lg bg-[#0A3D4A] active:bg-[#062B35] text-white text-[13px] font-medium"
               >
                 Simpan URL
               </button>
@@ -212,38 +213,38 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                 type="button"
                 disabled={isSyncingMenu}
                 onClick={onSyncMenu}
-                className="tactile h-9 rounded-lg border border-[#E2E8F0] bg-[#F8FAFC] text-[#0F172A] text-[13px] font-semibold flex items-center justify-center gap-1.5"
+                className="keycap h-9 rounded-lg border border-[rgba(17,24,23,0.1)] bg-white text-[#141A19] text-[13px] font-medium flex items-center justify-center gap-2"
               >
-                <RefreshCw className={`w-3.5 h-3.5 ${isSyncingMenu ? 'animate-spin' : ''}`} />
-                Sync Menu
+                <RefreshCw strokeWidth={1.6} className={`w-4 h-4 text-[#525E5C] ${isSyncingMenu ? 'animate-spin' : ''}`} />
+                <span>Sync menu</span>
               </button>
             </div>
           </section>
 
-          <hr className="border-[#E2E8F0]" />
+          <hr className="border-[rgba(17,24,23,0.08)]" />
 
           {/* Static QRIS Image */}
-          <section className="space-y-2.5">
-            <h3 className="text-[13px] font-bold text-[#0F172A]">Gambar QRIS Toko</h3>
+          <section className="space-y-3">
+            <h3 className="text-[13px] font-medium text-[#141A19]">Gambar QRIS toko</h3>
             <div className="flex items-center gap-2">
-              <label className="tactile flex-1 h-9 rounded-lg border border-[#E2E8F0] bg-[#F8FAFC] text-[#0F172A] text-[13px] font-semibold flex items-center justify-center gap-1.5 cursor-pointer">
+              <label className="keycap flex-1 h-9 rounded-lg border border-[rgba(17,24,23,0.1)] bg-white text-[#141A19] text-[13px] font-medium flex items-center justify-center gap-2 cursor-pointer">
                 <input
                   type="file"
                   accept="image/*"
                   onChange={handleQrisUpload}
                   className="sr-only"
                 />
-                <QrCode className="w-4 h-4 text-[#0E7C86]" />
-                <span>{qrisImage ? 'Ganti Gambar QRIS' : 'Unggah Gambar QRIS'}</span>
+                <QrCode strokeWidth={1.6} className="w-4 h-4 text-[#525E5C]" />
+                <span>{qrisImage ? 'Ganti gambar QRIS' : 'Unggah gambar QRIS'}</span>
               </label>
               {qrisImage && (
                 <button
                   type="button"
                   onClick={() => onSaveQrisImage('')}
-                  className="tactile h-9 w-9 rounded-lg border border-[#FECACA] bg-[#FEE2E2] text-[#DC2626] flex items-center justify-center"
+                  className="keycap h-9 w-9 rounded-lg border border-[rgba(17,24,23,0.1)] bg-white text-[#B42318] flex items-center justify-center"
                   aria-label="Hapus QRIS"
                 >
-                  <Trash2 className="w-4 h-4" />
+                  <Trash2 strokeWidth={1.6} className="w-4 h-4" />
                 </button>
               )}
             </div>

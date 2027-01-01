@@ -8,7 +8,6 @@ import {
   Printer,
   QrCode,
   ShoppingBag,
-  Trash2,
   X,
 } from 'lucide-react';
 import { OrderItem, PaymentMethod } from '../types';
@@ -79,6 +78,7 @@ export const OrderPanel: React.FC<OrderPanelProps> = ({
   const hasPhoto = Boolean(photoBase64);
   const needsPhoto = isQRIS && !hasPhoto;
   const canSubmit = hasItems && !needsPhoto && !isSubmitting;
+  const totalCount = items.reduce((s, i) => s + i.qty, 0);
 
   const handleFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -89,7 +89,7 @@ export const OrderPanel: React.FC<OrderPanelProps> = ({
       const result = await compressImageFile(file);
       onPhotoCaptured(result.base64, result.mime);
     } catch (err) {
-      onNotify(err instanceof Error ? err.message : 'Gagal memproses foto.', 'error');
+      onNotify(err instanceof Error ? err.message : 'Gagal memproses foto', 'error');
     } finally {
       setIsProcessingPhoto(false);
     }
@@ -103,46 +103,46 @@ export const OrderPanel: React.FC<OrderPanelProps> = ({
   ];
 
   return (
-    <aside className="flex flex-col h-full bg-white border-r border-[#E2E8F0] select-none">
+    <aside className="flex flex-col h-full bg-white border-r border-[rgba(17,24,23,0.08)] select-none">
       {/* Top Order Bar */}
-      <div className="shrink-0 h-11 px-3 flex items-center justify-between border-b border-[#E2E8F0]">
+      <div className="shrink-0 h-12 px-4 flex items-center justify-between border-b border-[rgba(17,24,23,0.08)]">
         <div className="flex items-center gap-2 min-w-0">
-          <ShoppingBag className="w-4 h-4 text-[#0B3B49] shrink-0" />
-          <span className="text-[13px] font-bold text-[#0F172A] truncate">
-            Pesanan ({items.reduce((s, i) => s + i.qty, 0)})
+          <span className="text-[14px] font-semibold tracking-[-0.01em] text-[#141A19] truncate">
+            Pesanan
           </span>
+          {totalCount > 0 && (
+            <span className="font-mono num text-[12px] text-[#889390]">{totalCount}</span>
+          )}
         </div>
         <div className="flex items-center gap-1">
           {hasItems && (
             <button
               type="button"
               onClick={onClearCart}
-              className="tactile h-7 px-2 rounded-md text-[12px] font-semibold text-[#DC2626] hover:bg-[#FEE2E2] flex items-center gap-1"
-              title="Kosongkan pesanan"
+              className="tactile h-8 px-2 rounded-lg text-[12px] font-medium text-[#B42318] hover:bg-[#FDF2F2]"
             >
-              <Trash2 className="w-3.5 h-3.5" />
-              <span>Hapus</span>
+              Kosongkan
             </button>
           )}
           {onCloseDrawer && (
             <button
               type="button"
               onClick={onCloseDrawer}
-              className="tactile w-8 h-8 rounded-md flex items-center justify-center text-[#64748B] hover:bg-[#F1F5F9]"
+              className="tactile w-8 h-8 rounded-lg flex items-center justify-center text-[#525E5C] hover:bg-[#ECECE7]"
               aria-label="Tutup panel pesanan"
             >
-              <X className="w-4 h-4" />
+              <X strokeWidth={1.6} className="w-4 h-4" />
             </button>
           )}
         </div>
       </div>
 
-      {/* Scrollable Order Lines */}
-      <div className="flex-1 min-h-0 scroll-pane divide-y divide-[#F1F5F9]">
+      {/* Scrollable Ticket Lines */}
+      <div className="flex-1 min-h-0 scroll-pane divide-y divide-[rgba(17,24,23,0.06)]">
         {!hasItems ? (
-          <div className="h-full flex flex-col items-center justify-center text-[#94A3B8] px-4 py-8">
-            <ShoppingBag className="w-8 h-8 mb-2 opacity-40" />
-            <span className="text-[13px] font-medium">Ketuk produk untuk menambahkan</span>
+          <div className="h-full flex flex-col items-center justify-center text-[#889390] px-4 py-8">
+            <ShoppingBag strokeWidth={1.5} className="w-6 h-6 mb-2 opacity-50" />
+            <span className="text-[13px]">Pilih produk di kanan</span>
           </div>
         ) : (
           items.map((item) => {
@@ -157,29 +157,35 @@ export const OrderPanel: React.FC<OrderPanelProps> = ({
                 }}
                 role="button"
                 tabIndex={0}
-                className={`tactile px-3 py-2.5 flex items-start gap-2.5 cursor-pointer border-l-[3px] ${
+                className={`tactile relative px-4 py-3 flex items-start gap-3 cursor-pointer ${
                   isSelected
-                    ? 'bg-[#E6F5F6] border-l-[#0E7C86]'
-                    : 'bg-white border-l-transparent hover:bg-[#F8FAFC]'
+                    ? 'bg-[#EEF5F5]'
+                    : 'bg-white hover:bg-[#F5F5F2]/60'
                 }`}
               >
+                {isSelected && (
+                  <span
+                    aria-hidden="true"
+                    className="absolute left-0 top-0 bottom-0 w-[2px] bg-[#0A3D4A]"
+                  />
+                )}
                 <span
-                  className={`num min-w-[26px] text-[13px] font-bold pt-0.5 ${
-                    isSelected ? 'text-[#0E7C86]' : 'text-[#0F172A]'
+                  className={`num min-w-[24px] text-[13px] font-semibold pt-0.5 ${
+                    isSelected ? 'text-[#0A3D4A]' : 'text-[#141A19]'
                   }`}
                 >
                   {item.qty}
                 </span>
                 <div className="flex-1 min-w-0">
-                  <div className="text-[13px] font-semibold text-[#0F172A] leading-tight line-clamp-2">
+                  <div className="text-[13px] font-medium text-[#141A19] leading-[1.35] line-clamp-2">
                     {item.name}
                   </div>
-                  <div className="num text-[11px] text-[#64748B] mt-0.5">
-                    @ {formatNumber(item.unit_price)}
+                  <div className="num text-[12px] text-[#889390] mt-0.5">
+                    {formatNumber(item.unit_price)}
                   </div>
                 </div>
-                <div className="flex flex-col items-end gap-1 shrink-0">
-                  <span className="num text-[13px] font-bold text-[#0F172A]">
+                <div className="flex flex-col items-end gap-1.5 shrink-0">
+                  <span className="num text-[13px] font-medium text-[#141A19]">
                     {formatNumber(lineTotal)}
                   </span>
                   {isSelected && (
@@ -189,10 +195,10 @@ export const OrderPanel: React.FC<OrderPanelProps> = ({
                         e.stopPropagation();
                         onRemoveLine(item.productId);
                       }}
-                      className="tactile w-6 h-6 rounded-md bg-[#FEE2E2] text-[#DC2626] flex items-center justify-center"
+                      className="tactile w-6 h-6 rounded-md text-[#889390] hover:text-[#B42318] hover:bg-[#FDF2F2] flex items-center justify-center"
                       aria-label={`Hapus ${item.name}`}
                     >
-                      <X className="w-3.5 h-3.5" />
+                      <X strokeWidth={1.6} className="w-3.5 h-3.5" />
                     </button>
                   )}
                 </div>
@@ -202,10 +208,10 @@ export const OrderPanel: React.FC<OrderPanelProps> = ({
         )}
       </div>
 
-      {/* Summary */}
-      <div className="shrink-0 px-3 py-2 border-t border-[#E2E8F0] bg-[#F8FAFC]">
+      {/* Receipt Summary */}
+      <div className="shrink-0 px-4 py-3 border-t border-dashed border-[rgba(17,24,23,0.14)] bg-white">
         {discount > 0 && (
-          <div className="flex items-center justify-between text-[12px] text-[#64748B] mb-0.5">
+          <div className="flex items-center justify-between text-[12px] text-[#525E5C] mb-1">
             <span>Subtotal</span>
             <span className="num">{formatRupiah(grossTotal)}</span>
           </div>
@@ -213,8 +219,8 @@ export const OrderPanel: React.FC<OrderPanelProps> = ({
         {discount > 0 && (
           <div
             onClick={() => onModeChange('diskon')}
-            className={`flex items-center justify-between text-[12px] font-semibold mb-1 cursor-pointer rounded px-1 -mx-1 ${
-              numpadMode === 'diskon' ? 'bg-[#E6F5F6] text-[#0E7C86]' : 'text-[#DC2626]'
+            className={`flex items-center justify-between text-[12px] font-medium mb-1.5 cursor-pointer rounded px-1 -mx-1 ${
+              numpadMode === 'diskon' ? 'bg-[#EEF5F5] text-[#0A3D4A]' : 'text-[#B42318]'
             }`}
           >
             <span>Diskon</span>
@@ -222,22 +228,22 @@ export const OrderPanel: React.FC<OrderPanelProps> = ({
           </div>
         )}
         <div className="flex items-baseline justify-between">
-          <span className="text-[14px] font-bold text-[#0F172A]">Total</span>
-          <span className="num text-[21px] font-extrabold tracking-[-0.02em] text-[#0B3B49]">
+          <span className="text-[14px] font-medium text-[#525E5C]">Total</span>
+          <span className="num text-[22px] font-semibold tracking-[-0.02em] text-[#141A19]">
             {formatRupiah(netTotal)}
           </span>
         </div>
       </div>
 
-      {/* Built-in Tactile Numpad (Odoo-inspired) */}
-      <div className="shrink-0 p-2 border-t border-[#E2E8F0] bg-white">
-        <div className="grid grid-cols-4 gap-1.5">
+      {/* Physical Tactile Keycap Numpad */}
+      <div className="shrink-0 p-3 bg-[#F5F5F2] border-t border-[rgba(17,24,23,0.08)]">
+        <div className="grid grid-cols-4 gap-2">
           {keys[0].map((k) => (
             <button
               key={k}
               type="button"
               onClick={() => onNumpadDigit(k)}
-              className="tactile num h-11 rounded-lg border border-[#E2E8F0] bg-white hover:bg-[#F8FAFC] text-[16px] font-semibold text-[#0F172A]"
+              className="keycap num h-11 rounded-lg border border-[rgba(17,24,23,0.08)] bg-white text-[16px] font-medium text-[#141A19]"
             >
               {k}
             </button>
@@ -245,10 +251,10 @@ export const OrderPanel: React.FC<OrderPanelProps> = ({
           <button
             type="button"
             onClick={() => onModeChange('qty')}
-            className={`tactile h-11 rounded-lg border text-[13px] font-bold ${
+            className={`keycap h-11 rounded-lg border text-[13px] font-medium ${
               numpadMode === 'qty'
-                ? 'bg-[#E6F5F6] border-[#0E7C86] text-[#0E7C86]'
-                : 'bg-[#F8FAFC] border-[#E2E8F0] text-[#475569]'
+                ? 'bg-[#EEF5F5] border-[#0A3D4A] text-[#0A3D4A]'
+                : 'bg-white border-[rgba(17,24,23,0.08)] text-[#525E5C]'
             }`}
           >
             Qty
@@ -259,7 +265,7 @@ export const OrderPanel: React.FC<OrderPanelProps> = ({
               key={k}
               type="button"
               onClick={() => onNumpadDigit(k)}
-              className="tactile num h-11 rounded-lg border border-[#E2E8F0] bg-white hover:bg-[#F8FAFC] text-[16px] font-semibold text-[#0F172A]"
+              className="keycap num h-11 rounded-lg border border-[rgba(17,24,23,0.08)] bg-white text-[16px] font-medium text-[#141A19]"
             >
               {k}
             </button>
@@ -267,10 +273,10 @@ export const OrderPanel: React.FC<OrderPanelProps> = ({
           <button
             type="button"
             onClick={() => onModeChange('diskon')}
-            className={`tactile h-11 rounded-lg border text-[13px] font-bold ${
+            className={`keycap h-11 rounded-lg border text-[13px] font-medium ${
               numpadMode === 'diskon'
-                ? 'bg-[#E6F5F6] border-[#0E7C86] text-[#0E7C86]'
-                : 'bg-[#F8FAFC] border-[#E2E8F0] text-[#475569]'
+                ? 'bg-[#EEF5F5] border-[#0A3D4A] text-[#0A3D4A]'
+                : 'bg-white border-[rgba(17,24,23,0.08)] text-[#525E5C]'
             }`}
           >
             Diskon
@@ -281,7 +287,7 @@ export const OrderPanel: React.FC<OrderPanelProps> = ({
               key={k}
               type="button"
               onClick={() => onNumpadDigit(k)}
-              className="tactile num h-11 rounded-lg border border-[#E2E8F0] bg-white hover:bg-[#F8FAFC] text-[16px] font-semibold text-[#0F172A]"
+              className="keycap num h-11 rounded-lg border border-[rgba(17,24,23,0.08)] bg-white text-[16px] font-medium text-[#141A19]"
             >
               {k}
             </button>
@@ -290,10 +296,9 @@ export const OrderPanel: React.FC<OrderPanelProps> = ({
             type="button"
             onClick={onNumpadBackspace}
             aria-label="Hapus digit"
-            className="tactile h-11 rounded-lg border border-[#FECACA] bg-[#FEE2E2] text-[#DC2626] flex items-center justify-center row-span-2"
-            style={{ height: 'auto' }}
+            className="keycap rounded-lg border border-[rgba(17,24,23,0.08)] bg-white text-[#B42318] flex items-center justify-center row-span-2"
           >
-            <Delete className="w-5 h-5" />
+            <Delete strokeWidth={1.6} className="w-4 h-4" />
           </button>
 
           {keys[3].map((k) => (
@@ -301,10 +306,8 @@ export const OrderPanel: React.FC<OrderPanelProps> = ({
               key={k}
               type="button"
               onClick={() => (k === 'C' ? onNumpadClear() : onNumpadDigit(k))}
-              className={`tactile num h-11 rounded-lg border text-[15px] font-semibold ${
-                k === 'C'
-                  ? 'border-[#FDE68A] bg-[#FEF3C7] text-[#92400E]'
-                  : 'border-[#E2E8F0] bg-white hover:bg-[#F8FAFC] text-[#0F172A]'
+              className={`keycap num h-11 rounded-lg border text-[15px] font-medium bg-white border-[rgba(17,24,23,0.08)] ${
+                k === 'C' ? 'text-[#525E5C]' : 'text-[#141A19]'
               }`}
             >
               {k}
@@ -313,33 +316,33 @@ export const OrderPanel: React.FC<OrderPanelProps> = ({
         </div>
       </div>
 
-      {/* Payment Method + Camera Proof (STRICT QRIS ONLY) + Submit */}
-      <div className="shrink-0 p-2.5 pt-1.5 pb-[calc(10px+env(safe-area-inset-bottom,0px))] bg-white border-t border-[#E2E8F0] flex flex-col gap-2">
-        <div className="flex items-center gap-1.5">
+      {/* Payment Method + Strict QRIS-only Camera Proof + Primary CTA */}
+      <div className="shrink-0 p-3 pt-2 pb-[calc(12px+env(safe-area-inset-bottom,0px))] bg-[#F5F5F2] flex flex-col gap-2">
+        <div className="flex items-center gap-2">
           {/* Segmented Tunai | QRIS */}
-          <div className="flex-1 grid grid-cols-2 bg-[#E2E8F0]/75 p-0.5 rounded-lg h-10">
+          <div className="flex-1 grid grid-cols-2 bg-[#ECECE7] p-1 rounded-[10px] h-10">
             <button
               type="button"
               onClick={() => onPaymentChange('Tunai')}
-              className={`tactile rounded-md text-[13px] font-semibold flex items-center justify-center gap-1.5 ${
+              className={`tactile rounded-[6px] text-[13px] font-medium flex items-center justify-center gap-1.5 ${
                 !isQRIS
-                  ? 'bg-white text-[#0B3B49] shadow-[0_1px_2px_rgba(15,23,42,0.08)]'
-                  : 'text-[#64748B]'
+                  ? 'bg-white text-[#141A19] shadow-[0_1px_2px_rgba(17,24,23,0.08)]'
+                  : 'text-[#525E5C]'
               }`}
             >
-              <Banknote className="w-4 h-4" />
+              <Banknote strokeWidth={1.6} className="w-4 h-4" />
               <span>Tunai</span>
             </button>
             <button
               type="button"
               onClick={() => onPaymentChange('QRIS')}
-              className={`tactile rounded-md text-[13px] font-semibold flex items-center justify-center gap-1.5 ${
+              className={`tactile rounded-[6px] text-[13px] font-medium flex items-center justify-center gap-1.5 ${
                 isQRIS
-                  ? 'bg-white text-[#0E7C86] shadow-[0_1px_2px_rgba(15,23,42,0.08)]'
-                  : 'text-[#64748B]'
+                  ? 'bg-white text-[#141A19] shadow-[0_1px_2px_rgba(17,24,23,0.08)]'
+                  : 'text-[#525E5C]'
               }`}
             >
-              <QrCode className="w-4 h-4" />
+              <QrCode strokeWidth={1.6} className="w-4 h-4" />
               <span>QRIS</span>
             </button>
           </div>
@@ -349,21 +352,21 @@ export const OrderPanel: React.FC<OrderPanelProps> = ({
             <button
               type="button"
               onClick={onShowQris}
-              className="tactile h-10 w-10 rounded-lg border border-[#99D6DC] bg-[#E6F5F6] text-[#0E7C86] flex items-center justify-center shrink-0"
+              className="keycap h-10 w-10 rounded-lg border border-[rgba(17,24,23,0.1)] bg-white text-[#141A19] flex items-center justify-center shrink-0"
               title="Tampilkan Kode QRIS"
               aria-label="Tampilkan Kode QRIS"
             >
-              <QrCode className="w-4 h-4" />
+              <QrCode strokeWidth={1.6} className="w-4 h-4" />
             </button>
           )}
 
           {/* Camera Proof Control — strictly active ONLY for QRIS */}
           {isQRIS && hasPhoto ? (
-            <div className="flex items-center gap-1 shrink-0">
+            <div className="flex items-center gap-1.5 shrink-0">
               <button
                 type="button"
                 onClick={onViewPhoto}
-                className="tactile h-10 px-2 rounded-lg border border-[#A7DFC2] bg-[#E8F7EF] flex items-center gap-1.5"
+                className="keycap h-10 px-2 rounded-lg border border-[#1B6B52]/30 bg-[#EAF3EF] flex items-center gap-1.5"
                 title="Lihat bukti QRIS"
               >
                 <img
@@ -371,10 +374,10 @@ export const OrderPanel: React.FC<OrderPanelProps> = ({
                   alt="Bukti QRIS"
                   className="w-6 h-6 rounded object-cover"
                 />
-                <Eye className="w-3.5 h-3.5 text-[#1E8E5A]" />
+                <Eye strokeWidth={1.6} className="w-4 h-4 text-[#1B6B52]" />
               </button>
               <label
-                className="tactile h-10 w-10 rounded-lg border border-[#E2E8F0] bg-[#F8FAFC] text-[#334155] flex items-center justify-center cursor-pointer"
+                className="keycap h-10 w-10 rounded-lg border border-[rgba(17,24,23,0.1)] bg-white text-[#525E5C] flex items-center justify-center cursor-pointer"
                 title="Ganti foto bukti QRIS"
               >
                 <input
@@ -386,23 +389,23 @@ export const OrderPanel: React.FC<OrderPanelProps> = ({
                   className="sr-only"
                 />
                 {isProcessingPhoto ? (
-                  <Loader2 className="w-4 h-4 animate-spin text-[#0E7C86]" />
+                  <Loader2 strokeWidth={1.6} className="w-4 h-4 animate-spin text-[#0A3D4A]" />
                 ) : (
-                  <Camera className="w-4 h-4" />
+                  <Camera strokeWidth={1.6} className="w-4 h-4" />
                 )}
               </label>
             </div>
           ) : (
             <label
               aria-disabled={!isQRIS || isProcessingPhoto}
-              className={`tactile h-10 px-3 rounded-lg border text-[12px] font-semibold flex items-center gap-1.5 shrink-0 ${
+              className={`keycap h-10 px-3 rounded-lg border text-[13px] font-medium flex items-center gap-1.5 shrink-0 ${
                 !isQRIS
-                  ? 'opacity-40 pointer-events-none bg-[#F1F5F9] border-[#E2E8F0] text-[#94A3B8]'
+                  ? 'opacity-40 pointer-events-none bg-[#ECECE7] border-transparent text-[#889390] shadow-none'
                   : hasItems
-                    ? 'bg-[#0E7C86] border-[#0E7C86] text-white cursor-pointer'
-                    : 'bg-[#E6F5F6] border-[#99D6DC] text-[#0E7C86] cursor-pointer'
+                    ? 'bg-white border-[#0A3D4A] text-[#0A3D4A] cursor-pointer'
+                    : 'bg-white border-[rgba(17,24,23,0.12)] text-[#141A19] cursor-pointer'
               }`}
-              title={isQRIS ? 'Ambil foto bukti QRIS (wajib)' : 'Kamera hanya aktif untuk pembayaran QRIS'}
+              title={isQRIS ? 'Ambil foto bukti QRIS' : 'Kamera aktif hanya untuk QRIS'}
             >
               <input
                 type="file"
@@ -413,39 +416,39 @@ export const OrderPanel: React.FC<OrderPanelProps> = ({
                 className="sr-only"
               />
               {isProcessingPhoto ? (
-                <Loader2 className="w-4 h-4 animate-spin" />
+                <Loader2 strokeWidth={1.6} className="w-4 h-4 animate-spin" />
               ) : (
-                <Camera className="w-4 h-4" />
+                <Camera strokeWidth={1.6} className="w-4 h-4" />
               )}
               <span>Bukti</span>
             </label>
           )}
         </div>
 
-        {/* Primary Checkout CTA (Plastikaa Navy-Teal replacing Odoo purple) */}
+        {/* Single Hero CTA: Deep Petrol */}
         <button
           type="button"
           disabled={!canSubmit}
           onClick={onSubmit}
-          className={`tactile w-full h-12 rounded-xl font-bold text-[15px] flex items-center justify-between px-4 ${
+          className={`tactile w-full h-12 rounded-[10px] font-medium text-[15px] flex items-center justify-between px-4 ${
             canSubmit
-              ? 'bg-[#0B3B49] active:bg-[#072A34] text-white'
-              : 'bg-[#E2E8F0] text-[#94A3B8] cursor-not-allowed'
+              ? 'bg-[#0A3D4A] active:bg-[#062B35] text-white'
+              : 'bg-[#ECECE7] text-[#889390] cursor-not-allowed'
           }`}
         >
           <span className="flex items-center gap-2">
-            <Printer className="w-4 h-4" />
+            <Printer strokeWidth={1.6} className="w-4 h-4" />
             <span>
               {!hasItems
-                ? 'Pilih Produk'
+                ? 'Pilih produk'
                 : needsPhoto
-                  ? 'Wajib Foto QRIS'
+                  ? 'Wajib foto QRIS'
                   : isPrinterConnected
                     ? 'Bayar & Cetak'
-                    : 'Simpan Pesanan'}
+                    : 'Simpan pesanan'}
             </span>
           </span>
-          <span className="num">{formatRupiah(netTotal)}</span>
+          <span className="num font-semibold">{formatRupiah(netTotal)}</span>
         </button>
       </div>
     </aside>

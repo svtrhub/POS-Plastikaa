@@ -2,54 +2,40 @@ export interface CategoryMeta {
   key: string;
   label: string;
   color: string;
-  bg: string;
-  text: string;
 }
 
 export const CATEGORIES: CategoryMeta[] = [
   {
     key: 'Kantong & Plastik',
     label: 'Kantong',
-    color: '#0E7C86',
-    bg: '#E6F5F6',
-    text: '#0B5E66',
+    color: '#0F6B75',
   },
   {
     key: 'Wadah Makanan & Pembungkus',
     label: 'Wadah Makan',
-    color: '#1D6FA5',
-    bg: '#E8F2F9',
-    text: '#144F78',
+    color: '#2B5F8A',
   },
   {
     key: 'Wadah Minuman & Sedotan',
     label: 'Minuman',
-    color: '#1E8E5A',
-    bg: '#E8F7EF',
-    text: '#14633E',
+    color: '#2A7B56',
   },
   {
     key: 'Tisu, ATK & Perlengkapan',
     label: 'Tisu & ATK',
-    color: '#65A30D',
-    bg: '#F1F8E5',
-    text: '#467009',
+    color: '#6D7F2E',
   },
   {
     key: 'Alat Makan & Tusuk',
     label: 'Alat Makan',
-    color: '#D97706',
-    bg: '#FEF3E2',
-    text: '#9A5404',
+    color: '#A86424',
   },
 ];
 
 export const DEFAULT_CATEGORY_META: CategoryMeta = {
   key: 'Lainnya',
   label: 'Lainnya',
-  color: '#64748B',
-  bg: '#F1F5F9',
-  text: '#334155',
+  color: '#889390',
 };
 
 export function getCategoryMeta(category: string): CategoryMeta {
