@@ -1,38 +1,75 @@
-import React from 'react';
-import { ExternalLink, Eye, Printer } from 'lucide-react';
+import React, { useMemo, useState } from 'react';
+import { ExternalLink, Eye, Printer, RefreshCw } from 'lucide-react';
 import { SalesHistoryItem } from '../types';
 import { formatDisplayDateTime, formatRupiah } from '../utils/format';
 
 interface OrdersViewProps {
   history: SalesHistoryItem[];
+  searchQuery: string;
+  isLoadingOrders: boolean;
   isPrinterConnected: boolean;
+  onRefreshOrders: () => void;
   onReprint: (order: SalesHistoryItem) => void;
+  onConnectPrinter: () => void;
   onViewPhoto: (url: string) => void;
 }
 
+type PaymentFilter = 'ALL' | 'Tunai' | 'QRIS';
+
 export const OrdersView: React.FC<OrdersViewProps> = ({
   history,
+  searchQuery,
+  isLoadingOrders,
   isPrinterConnected,
+  onRefreshOrders,
   onReprint,
+  onConnectPrinter,
   onViewPhoto,
 }) => {
-  const todayTotal = history.reduce((sum, h) => sum + h.net_total, 0);
-  const pendingCount = history.filter((h) => h.is_local_pending).length;
+  const [paymentFilter, setPaymentFilter] = useState<PaymentFilter>('ALL');
+
+  const filteredOrders = useMemo(() => {
+    const tokens = searchQuery.trim().toLowerCase().split(/\s+/).filter(Boolean);
+    return history.filter((order) => {
+      if (paymentFilter !== 'ALL' && order.payment_method !== paymentFilter) return false;
+      if (tokens.length === 0) return true;
+      const hay = [
+        order.ref_order || '',
+        order.receipt_no || '',
+        order.payment_method,
+        order.status || '',
+        order.timestamp,
+        ...order.items.map((i) => `${i.sku} ${i.name}`),
+      ]
+        .join(' ')
+        .toLowerCase();
+      return tokens.every((t) => hay.includes(t));
+    });
+  }, [history, searchQuery, paymentFilter]);
+
+  const totalRevenue = useMemo(
+    () => filteredOrders.reduce((sum, h) => sum + h.net_total, 0),
+    [filteredOrders]
+  );
+  const pendingCount = useMemo(
+    () => history.filter((h) => h.is_local_pending).length,
+    [history]
+  );
 
   return (
     <main className="flex-1 min-h-0 scroll-pane p-4 max-w-4xl w-full mx-auto">
-      {/* Compact metrics strip */}
+      {/* Metrics strip */}
       <div className="grid grid-cols-3 gap-3 mb-4">
         <div className="bg-white rounded-xl border border-[rgba(17,24,23,0.08)] p-4">
           <div className="text-[12px] text-[#525E5C]">Transaksi</div>
           <div className="num text-[20px] font-semibold tracking-[-0.02em] text-[#141A19] mt-1">
-            {history.length}
+            {filteredOrders.length}
           </div>
         </div>
         <div className="bg-white rounded-xl border border-[rgba(17,24,23,0.08)] p-4">
           <div className="text-[12px] text-[#525E5C]">Total</div>
           <div className="num text-[20px] font-semibold tracking-[-0.02em] text-[#141A19] mt-1 truncate">
-            {formatRupiah(todayTotal)}
+            {formatRupiah(totalRevenue)}
           </div>
         </div>
         <div className="bg-white rounded-xl border border-[rgba(17,24,23,0.08)] p-4">
@@ -46,21 +83,63 @@ export const OrdersView: React.FC<OrdersViewProps> = ({
         </div>
       </div>
 
-      {history.length === 0 ? (
+      {/* Filter & refresh toolbar */}
+      <div className="flex items-center justify-between gap-2 mb-3 flex-wrap">
+        <div className="flex items-center gap-1.5">
+          {(['ALL', 'Tunai', 'QRIS'] as PaymentFilter[]).map((key) => {
+            const active = paymentFilter === key;
+            const label = key === 'ALL' ? 'Semua' : key;
+            return (
+              <button
+                key={key}
+                type="button"
+                onClick={() => setPaymentFilter(key)}
+                className={`tactile h-8 px-3 rounded-lg text-[13px] font-medium border ${
+                  active
+                    ? 'bg-[#0A3D4A] text-white border-[#0A3D4A]'
+                    : 'bg-white text-[#525E5C] border-[rgba(17,24,23,0.08)] hover:text-[#141A19]'
+                }`}
+              >
+                {label}
+              </button>
+            );
+          })}
+        </div>
+
+        <button
+          type="button"
+          disabled={isLoadingOrders}
+          onClick={onRefreshOrders}
+          className="keycap h-8 px-3 rounded-lg border border-[rgba(17,24,23,0.1)] bg-white text-[#141A19] text-[12px] font-medium flex items-center gap-1.5"
+        >
+          <RefreshCw
+            strokeWidth={1.6}
+            className={`w-3.5 h-3.5 text-[#525E5C] ${isLoadingOrders ? 'animate-spin' : ''}`}
+            aria-hidden="true"
+          />
+          <span>{isLoadingOrders ? 'Memuat…' : 'Muat dari Sheet'}</span>
+        </button>
+      </div>
+
+      {filteredOrders.length === 0 ? (
         <div className="bg-white rounded-xl border border-[rgba(17,24,23,0.08)] p-12 text-center text-[#889390] text-[14px]">
-          Belum ada transaksi
+          {isLoadingOrders ? 'Memuat daftar pesanan…' : 'Tidak ada pesanan'}
         </div>
       ) : (
         <div className="flex flex-col gap-3">
-          {history.map((order) => {
-            const localPhoto = order.photo_base64 && order.photo_base64.startsWith('data:image/')
-              ? order.photo_base64
-              : '';
-            const drivePhotoUrl = order.photo_url && order.photo_url.startsWith('https://')
-              ? order.photo_url
-              : '';
+          {filteredOrders.map((order) => {
+            const localPhoto =
+              order.photo_base64 && order.photo_base64.startsWith('data:image/')
+                ? order.photo_base64
+                : '';
+            const drivePhotoUrl =
+              order.photo_url && order.photo_url.startsWith('https://') ? order.photo_url : '';
             const statusDot = order.is_local_pending ? '#A86424' : '#1B6B52';
-            const statusLabel = order.is_local_pending ? 'Antre' : 'Tersinkron';
+            const statusLabel = order.is_local_pending
+              ? 'Antre'
+              : order.status || 'Lunas';
+            const isRefund = order.net_total < 0;
+
             return (
               <div
                 key={order.order_id}
@@ -85,11 +164,17 @@ export const OrdersView: React.FC<OrdersViewProps> = ({
                       </span>
                     </div>
                     <div className="font-mono num text-[12px] text-[#889390] mt-1">
-                      {formatDisplayDateTime(order.timestamp)} · {order.receipt_no}
+                      {formatDisplayDateTime(order.timestamp)}
+                      {order.ref_order && order.receipt_no !== order.ref_order
+                        ? ` · ${order.receipt_no}`
+                        : ''}
                     </div>
                   </div>
                   <div className="text-right shrink-0">
-                    <div className="num text-[15px] font-semibold text-[#141A19]">
+                    <div
+                      className="num text-[15px] font-semibold"
+                      style={{ color: isRefund ? '#B42318' : '#141A19' }}
+                    >
                       {formatRupiah(order.net_total)}
                     </div>
                     {order.discount_total > 0 && (
@@ -100,19 +185,30 @@ export const OrdersView: React.FC<OrdersViewProps> = ({
                   </div>
                 </div>
 
-                <div className="text-[13px] text-[#525E5C] border-t border-[rgba(17,24,23,0.06)] pt-2.5 space-y-1">
-                  {order.items.map((item, idx) => (
-                    <div key={`${item.sku}-${idx}`} className="flex justify-between gap-2">
-                      <span className="truncate">
-                        <span className="num font-medium text-[#141A19] mr-1.5">{item.qty}×</span>
-                        {item.name}
-                      </span>
-                      <span className="num text-[#525E5C] shrink-0">
-                        {formatRupiah(item.qty * item.unit_price)}
-                      </span>
-                    </div>
-                  ))}
-                </div>
+                {order.items.length > 0 && (
+                  <div className="text-[13px] text-[#525E5C] border-t border-[rgba(17,24,23,0.06)] pt-2.5 space-y-1">
+                    {order.items.map((item, idx) => (
+                      <div key={`${item.sku}-${idx}`} className="flex justify-between gap-2">
+                        <span className="truncate">
+                          <span className="num font-medium text-[#141A19] mr-1.5">
+                            {item.qty}×
+                          </span>
+                          {item.sku && (
+                            <span className="font-mono text-[11px] text-[#889390] mr-1.5">
+                              {item.sku}
+                            </span>
+                          )}
+                          {item.name}
+                        </span>
+                        {item.unit_price > 0 && (
+                          <span className="num text-[#525E5C] shrink-0">
+                            {formatRupiah(item.qty * item.unit_price)}
+                          </span>
+                        )}
+                      </div>
+                    ))}
+                  </div>
+                )}
 
                 <div className="flex items-center justify-end gap-2 pt-1">
                   {localPhoto ? (
@@ -131,22 +227,26 @@ export const OrdersView: React.FC<OrdersViewProps> = ({
                       rel="noopener noreferrer"
                       className="keycap h-8 px-3 rounded-lg border border-[rgba(17,24,23,0.1)] bg-white text-[#141A19] text-[12px] font-medium flex items-center gap-1.5"
                     >
-                      <ExternalLink strokeWidth={1.6} className="w-3.5 h-3.5 text-[#525E5C]" aria-hidden="true" />
+                      <ExternalLink
+                        strokeWidth={1.6}
+                        className="w-3.5 h-3.5 text-[#525E5C]"
+                        aria-hidden="true"
+                      />
                       <span>Bukti</span>
                     </a>
                   ) : null}
+
                   <button
                     type="button"
-                    disabled={!isPrinterConnected}
-                    onClick={() => onReprint(order)}
+                    onClick={() => (isPrinterConnected ? onReprint(order) : onConnectPrinter())}
                     className={`tactile h-8 px-3 rounded-lg text-[12px] font-medium flex items-center gap-1.5 ${
                       isPrinterConnected
                         ? 'bg-[#0A3D4A] active:bg-[#062B35] text-white'
-                        : 'bg-[#ECECE7] text-[#889390] cursor-not-allowed'
+                        : 'bg-[#ECECE7] text-[#141A19] hover:bg-[#E2E2DC]'
                     }`}
                   >
-                    <Printer strokeWidth={1.6} className="w-4 h-4" />
-                    <span>Cetak ulang</span>
+                    <Printer strokeWidth={1.6} className="w-4 h-4" aria-hidden="true" />
+                    <span>{isPrinterConnected ? 'Cetak struk' : 'Konek & cetak'}</span>
                   </button>
                 </div>
               </div>

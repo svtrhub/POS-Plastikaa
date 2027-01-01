@@ -5,6 +5,8 @@ export interface Product {
   sku: string;
   name: string;
   price: number;
+  stock: number;
+  trackInventory: boolean;
   category: string;
   unit: string;
 }
@@ -41,6 +43,7 @@ export interface SalesHistoryItem {
   ref_order?: string;
   timestamp: string;
   payment_method: PaymentMethod;
+  status?: string;
   discount_total: number;
   gross_total: number;
   net_total: number;
@@ -49,4 +52,5 @@ export interface SalesHistoryItem {
   photo_url?: string;
   photo_base64?: string;
   is_local_pending?: boolean;
+  source?: 'sheet' | 'local';
 }

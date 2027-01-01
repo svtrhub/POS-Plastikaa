@@ -135,14 +135,19 @@ export function formatReceiptLines(order: PrintableOrder): ReceiptLine[] {
     for (const part of wrapText(qtyLabel, RECEIPT_WIDTH)) {
       lines.push({ text: part });
     }
-    const lineTotal = item.qty * item.unit_price;
-    lines.push({
-      text: padPair(`   @${formatNumber(item.unit_price)}`, formatNumber(lineTotal)),
-    });
+    if (item.unit_price > 0) {
+      const lineTotal = item.qty * item.unit_price;
+      lines.push({
+        text: padPair(`   @${formatNumber(item.unit_price)}`, formatNumber(lineTotal)),
+      });
+    }
   }
 
   lines.push({ text: SEP });
-  lines.push({ text: padPair('Subtotal', formatNumber(order.gross_total)) });
+  const hasPerItemPrice = order.items.some((i) => i.unit_price > 0);
+  if (hasPerItemPrice && order.gross_total > 0) {
+    lines.push({ text: padPair('Subtotal', formatNumber(order.gross_total)) });
+  }
   if (order.discount_total > 0) {
     lines.push({ text: padPair('Diskon', `-${formatNumber(order.discount_total)}`) });
   }

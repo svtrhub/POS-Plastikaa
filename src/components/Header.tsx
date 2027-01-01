@@ -2,7 +2,7 @@ import React from 'react';
 import { Loader2, Menu, Search, X } from 'lucide-react';
 import { PrinterStatus } from '../services/blePrinter';
 
-export type ActiveTab = 'kasir' | 'pesanan';
+export type ActiveTab = 'kasir' | 'pesanan' | 'stok';
 
 interface HeaderProps {
   activeTab: ActiveTab;
@@ -20,6 +20,7 @@ interface HeaderProps {
   onSyncClick: () => void;
   onOpenSettings: () => void;
   ordersCount: number;
+  lowStockCount: number;
 }
 
 export const Header: React.FC<HeaderProps> = ({
@@ -38,6 +39,7 @@ export const Header: React.FC<HeaderProps> = ({
   onSyncClick,
   onOpenSettings,
   ordersCount,
+  lowStockCount,
 }) => {
   const isConnected = printerStatus === 'connected';
   const isConnecting = printerStatus === 'connecting';
@@ -67,6 +69,9 @@ export const Header: React.FC<HeaderProps> = ({
     syncDotColor = '#0A3D4A';
   }
 
+  const searchPlaceholder =
+    activeTab === 'pesanan' ? 'Cari ref / struk / item…' : 'Cari nama / SKU…';
+
   return (
     <header className="header-glass shrink-0 z-30 pt-[env(safe-area-inset-top,0px)]">
       <div className="h-14 px-4 flex items-center gap-3">
@@ -77,12 +82,12 @@ export const Header: React.FC<HeaderProps> = ({
           </span>
         </div>
 
-        {/* Segmented tabs */}
+        {/* Segmented tabs: Kasir | Pesanan | Stok */}
         <nav className="flex items-center bg-[#ECECE7] p-1 rounded-[10px] shrink-0">
           <button
             type="button"
             onClick={() => onTabChange('kasir')}
-            className={`tactile h-8 px-3 rounded-[6px] text-[13px] font-medium ${
+            className={`tactile h-8 px-2.5 sm:px-3 rounded-[6px] text-[13px] font-medium ${
               activeTab === 'kasir'
                 ? 'bg-white text-[#141A19] shadow-[0_1px_2px_rgba(17,24,23,0.08)]'
                 : 'text-[#525E5C] hover:text-[#141A19]'
@@ -93,7 +98,7 @@ export const Header: React.FC<HeaderProps> = ({
           <button
             type="button"
             onClick={() => onTabChange('pesanan')}
-            className={`tactile h-8 px-3 rounded-[6px] text-[13px] font-medium flex items-center gap-1.5 ${
+            className={`tactile h-8 px-2.5 sm:px-3 rounded-[6px] text-[13px] font-medium flex items-center gap-1.5 ${
               activeTab === 'pesanan'
                 ? 'bg-white text-[#141A19] shadow-[0_1px_2px_rgba(17,24,23,0.08)]'
                 : 'text-[#525E5C] hover:text-[#141A19]'
@@ -101,46 +106,61 @@ export const Header: React.FC<HeaderProps> = ({
           >
             <span>Pesanan</span>
             {ordersCount > 0 && (
-              <span className="font-mono num text-[11px] font-normal text-[#889390]">
+              <span className="font-mono num text-[11px] font-normal text-[#889390] hidden sm:inline">
                 {ordersCount}
+              </span>
+            )}
+          </button>
+          <button
+            type="button"
+            onClick={() => onTabChange('stok')}
+            className={`tactile h-8 px-2.5 sm:px-3 rounded-[6px] text-[13px] font-medium flex items-center gap-1.5 ${
+              activeTab === 'stok'
+                ? 'bg-white text-[#141A19] shadow-[0_1px_2px_rgba(17,24,23,0.08)]'
+                : 'text-[#525E5C] hover:text-[#141A19]'
+            }`}
+          >
+            <span>Stok</span>
+            {lowStockCount > 0 && (
+              <span
+                className="font-mono num text-[11px] font-normal hidden sm:inline"
+                style={{ color: '#A86424' }}
+              >
+                {lowStockCount}
               </span>
             )}
           </button>
         </nav>
 
-        {/* Instant Search Bar */}
-        {activeTab === 'kasir' ? (
-          <div className="relative flex-1 min-w-[120px] max-w-md ml-auto">
-            <Search
-              strokeWidth={1.6}
-              className="w-4 h-4 text-[#889390] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none"
-            />
-            <input
-              type="search"
-              name="search"
-              aria-label="Cari produk"
-              value={searchQuery}
-              onChange={(e) => onSearchChange(e.target.value)}
-              placeholder="Cari nama / SKU…"
-              autoComplete="off"
-              autoCorrect="off"
-              spellCheck={false}
-              className="w-full h-9 pl-9 pr-8 rounded-lg bg-white border border-[rgba(17,24,23,0.1)] text-[13px] text-[#141A19] placeholder:text-[#889390] focus:outline-none focus-visible:border-[#0A3D4A] focus-visible:ring-2 focus-visible:ring-[#0A3D4A]/15"
-            />
-            {searchQuery && (
-              <button
-                type="button"
-                onClick={() => onSearchChange('')}
-                aria-label="Hapus pencarian"
-                className="tactile w-7 h-7 rounded-md flex items-center justify-center text-[#525E5C] hover:bg-[#ECECE7] absolute right-1 top-1/2 -translate-y-1/2"
-              >
-                <X strokeWidth={1.6} className="w-4 h-4" />
-              </button>
-            )}
-          </div>
-        ) : (
-          <div className="flex-1" />
-        )}
+        {/* Instant Search Bar across all 3 tabs */}
+        <div className="relative flex-1 min-w-[100px] max-w-md ml-auto">
+          <Search
+            strokeWidth={1.6}
+            className="w-4 h-4 text-[#889390] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none"
+          />
+          <input
+            type="search"
+            name="search"
+            aria-label={searchPlaceholder}
+            value={searchQuery}
+            onChange={(e) => onSearchChange(e.target.value)}
+            placeholder={searchPlaceholder}
+            autoComplete="off"
+            autoCorrect="off"
+            spellCheck={false}
+            className="w-full h-9 pl-9 pr-8 rounded-lg bg-white border border-[rgba(17,24,23,0.1)] text-[13px] text-[#141A19] placeholder:text-[#889390] focus:outline-none focus-visible:border-[#0A3D4A] focus-visible:ring-2 focus-visible:ring-[#0A3D4A]/15"
+          />
+          {searchQuery && (
+            <button
+              type="button"
+              onClick={() => onSearchChange('')}
+              aria-label="Hapus pencarian"
+              className="tactile w-7 h-7 rounded-md flex items-center justify-center text-[#525E5C] hover:bg-[#ECECE7] absolute right-1 top-1/2 -translate-y-1/2"
+            >
+              <X strokeWidth={1.6} className="w-4 h-4" />
+            </button>
+          )}
+        </div>
 
         {/* Quiet status controls */}
         <div className="flex items-center gap-1 shrink-0">

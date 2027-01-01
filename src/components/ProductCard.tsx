@@ -12,7 +12,9 @@ interface ProductCardProps {
 const ProductCardBase: React.FC<ProductCardProps> = ({ product, qty, onAdd }) => {
   const cat = getCategoryMeta(product.category);
   const inCart = qty > 0;
-  const shortUnit = product.unit.split('(')[0].trim();
+  const stockColor =
+    product.stock <= 0 ? '#B42318' : product.stock <= 5 ? '#A86424' : '#889390';
+  const stockLabel = product.stock <= 0 ? 'Habis' : `Stok ${product.stock}`;
 
   return (
     <button
@@ -62,14 +64,19 @@ const ProductCardBase: React.FC<ProductCardProps> = ({ product, qty, onAdd }) =>
         {product.name}
       </div>
 
-      {/* Price & unit */}
+      {/* Price & stock */}
       <div className="w-full flex items-baseline justify-between gap-2 mt-auto">
         <span className="num text-[14px] font-semibold tracking-[-0.01em] text-[#141A19]">
           Rp {formatNumber(product.price)}
         </span>
-        <span className="text-[11px] text-[#889390] truncate max-w-[45%]">
-          {shortUnit}
-        </span>
+        {product.trackInventory && (
+          <span
+            className="num text-[11px] font-medium shrink-0"
+            style={{ color: stockColor }}
+          >
+            {stockLabel}
+          </span>
+        )}
       </div>
     </button>
   );
@@ -81,5 +88,7 @@ export const ProductCard = React.memo(
     prev.qty === next.qty &&
     prev.product.id === next.product.id &&
     prev.product.price === next.product.price &&
-    prev.product.name === next.product.name
+    prev.product.name === next.product.name &&
+    prev.product.stock === next.product.stock &&
+    prev.product.trackInventory === next.product.trackInventory
 );

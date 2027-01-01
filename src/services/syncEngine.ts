@@ -15,12 +15,13 @@ import {
 export const DEFAULT_API_URL =
   'https://script.google.com/macros/s/AKfycbyu_AYeIlNfOPPSVUtfGP5jiNko2LW3ymNUnOCtWuIzHbzwVSIoXCawiymvlq_3j0msxw/exec';
 const API_URL_KEY = 'PLASTIKAA_API_URL';
+const REMOTE_ORDERS_CACHE_KEY = 'PLASTIKAA_REMOTE_ORDERS_V1';
 const TIMEOUT_FAST_MS = 10000;
 const TIMEOUT_PHOTO_MS = 25000;
 
 export function isAllowedApiUrl(url: string): boolean {
   const trimmed = url.trim();
-  if (!trimmed) return true; // empty resets to DEFAULT_API_URL
+  if (!trimmed) return true;
   try {
     const parsed = new URL(trimmed);
     if (parsed.protocol !== 'https:') return false;
@@ -37,6 +38,7 @@ export interface SyncState {
   queue: QueuedOrder[];
   history: SalesHistoryItem[];
   isSyncing: boolean;
+  isLoadingOrders: boolean;
   hasError: boolean;
   apiUrl: string;
   isOnline: boolean;
@@ -45,10 +47,98 @@ export interface SyncState {
 
 type Listener = (state: SyncState) => void;
 
+function readRemoteOrdersCache(): SalesHistoryItem[] {
+  try {
+    const raw = localStorage.getItem(REMOTE_ORDERS_CACHE_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? (parsed as SalesHistoryItem[]) : [];
+  } catch {
+    return [];
+  }
+}
+
+function writeRemoteOrdersCache(orders: SalesHistoryItem[]): void {
+  try {
+    localStorage.setItem(REMOTE_ORDERS_CACHE_KEY, JSON.stringify(orders.slice(0, 300)));
+  } catch {
+    // ignore storage quota errors
+  }
+}
+
+function normalizeProducts(raw: unknown[]): Product[] {
+  const fallbackByName = new Map(
+    DEFAULT_PRODUCTS.map((p) => [p.name.trim().toLowerCase(), p])
+  );
+  const out: Product[] = [];
+  for (const item of raw) {
+    if (!item || typeof item !== 'object') continue;
+    const p = item as Partial<Product>;
+    const name = String(p.name || '').trim();
+    const price = Math.round(Number(p.price || 0));
+    if (!name || price <= 0) continue;
+    const fallback = fallbackByName.get(name.toLowerCase());
+    out.push({
+      id: String(p.id || fallback?.id || name),
+      sku: String(p.sku ?? fallback?.sku ?? ''),
+      name,
+      price,
+      stock:
+        typeof p.stock === 'number' && !isNaN(p.stock)
+          ? Math.max(0, Math.round(p.stock))
+          : fallback?.stock ?? 0,
+      trackInventory:
+        typeof p.trackInventory === 'boolean'
+          ? p.trackInventory
+          : fallback?.trackInventory ?? true,
+      category: String(p.category || fallback?.category || 'Lainnya'),
+      unit: String(p.unit || fallback?.unit || 'Pack'),
+    });
+  }
+  return out;
+}
+
+function mergeOrders(
+  localHistory: SalesHistoryItem[],
+  remoteOrders: SalesHistoryItem[]
+): SalesHistoryItem[] {
+  const byKey = new Map<string, SalesHistoryItem>();
+
+  for (const r of remoteOrders) {
+    const key = r.receipt_no || r.ref_order || r.order_id;
+    byKey.set(key, { ...r, source: 'sheet', is_local_pending: false });
+  }
+
+  for (const l of localHistory) {
+    const key = l.receipt_no || l.ref_order || l.order_id;
+    const existing = byKey.get(key);
+    if (existing) {
+      byKey.set(key, {
+        ...existing,
+        // Keep local richer details (per-item prices & base64 thumbnail) when available
+        items: l.items.some((i) => i.unit_price > 0) ? l.items : existing.items,
+        photo_base64: l.photo_base64 || existing.photo_base64,
+        photo_url: existing.photo_url || l.photo_url,
+        ref_order: existing.ref_order || l.ref_order,
+        is_local_pending: false,
+      });
+    } else {
+      byKey.set(key, { ...l, source: l.source || 'local' });
+    }
+  }
+
+  return Array.from(byKey.values()).sort((a, b) =>
+    String(b.timestamp || '').localeCompare(String(a.timestamp || ''))
+  );
+}
+
 class SyncEngine {
   private queue: QueuedOrder[] = [];
+  private localHistory: SalesHistoryItem[] = [];
+  private remoteOrders: SalesHistoryItem[] = [];
   private history: SalesHistoryItem[] = [];
   private isSyncing = false;
+  private isLoadingOrders = false;
   private hasError = false;
   private lastError = '';
   private apiUrl = DEFAULT_API_URL;
@@ -67,6 +157,8 @@ class SyncEngine {
       } catch {
         this.apiUrl = DEFAULT_API_URL;
       }
+      this.remoteOrders = readRemoteOrdersCache();
+      this.history = mergeOrders(this.localHistory, this.remoteOrders);
       window.addEventListener('online', this.handleOnline);
       window.addEventListener('offline', this.handleOffline);
       if (typeof document !== 'undefined') {
@@ -78,13 +170,13 @@ class SyncEngine {
 
   private async init() {
     try {
-      const [queue, history, savedUrl] = await Promise.all([
+      const [queue, localHistory, savedUrl] = await Promise.all([
         getAllQueuedOrders(),
         getAllHistory(),
         getConfigValue<string>('apiUrl'),
       ]);
       this.queue = queue;
-      this.history = history;
+      this.localHistory = localHistory;
       if (savedUrl && isAllowedApiUrl(savedUrl)) {
         this.apiUrl = savedUrl;
         try {
@@ -93,6 +185,7 @@ class SyncEngine {
           // ignore
         }
       }
+      this.recomputeHistory();
       this.emit();
       if (this.queue.length > 0 && this.isOnline && this.apiUrl) {
         void this.flushQueue();
@@ -105,6 +198,10 @@ class SyncEngine {
     } catch {
       this.emit();
     }
+  }
+
+  private recomputeHistory() {
+    this.history = mergeOrders(this.localHistory, this.remoteOrders);
   }
 
   private handleOnline = () => {
@@ -130,30 +227,27 @@ class SyncEngine {
     }
   };
 
-  private emit() {
-    const snap: SyncState = {
+  private getSnapshot(): SyncState {
+    return {
       queue: this.queue,
       history: this.history,
       isSyncing: this.isSyncing,
+      isLoadingOrders: this.isLoadingOrders,
       hasError: this.hasError,
       apiUrl: this.apiUrl,
       isOnline: this.isOnline,
       lastError: this.lastError,
     };
+  }
+
+  private emit() {
+    const snap = this.getSnapshot();
     this.listeners.forEach((cb) => cb(snap));
   }
 
   subscribe(cb: Listener): () => void {
     this.listeners.add(cb);
-    cb({
-      queue: this.queue,
-      history: this.history,
-      isSyncing: this.isSyncing,
-      hasError: this.hasError,
-      apiUrl: this.apiUrl,
-      isOnline: this.isOnline,
-      lastError: this.lastError,
-    });
+    cb(this.getSnapshot());
     return () => this.listeners.delete(cb);
   }
 
@@ -187,6 +281,7 @@ class SyncEngine {
       receipt_no: order.receipt_no,
       timestamp: order.timestamp,
       payment_method: order.payment_method,
+      status: 'Lunas',
       discount_total: order.discount_total,
       gross_total: order.gross_total,
       net_total: order.net_total,
@@ -194,10 +289,15 @@ class SyncEngine {
       items: order.items,
       photo_base64: order.photo_base64 || undefined,
       is_local_pending: true,
+      source: 'local',
     };
 
     this.queue = [...this.queue, order];
-    this.history = [historyItem, ...this.history.filter((h) => h.order_id !== order.order_id)];
+    this.localHistory = [
+      historyItem,
+      ...this.localHistory.filter((h) => h.order_id !== order.order_id),
+    ];
+    this.recomputeHistory();
     this.emit();
 
     await Promise.all([saveQueuedOrder(order), saveHistoryItem(historyItem)]);
@@ -254,7 +354,7 @@ class SyncEngine {
             if (res.status >= 400 && res.status < 500) {
               sawPermanentError = true;
               lastErrMsg = msg;
-              continue; // avoid head-of-line blocking other valid orders
+              continue;
             }
             throw new Error(msg);
           }
@@ -268,13 +368,13 @@ class SyncEngine {
           if (data.status !== 'ok') {
             sawPermanentError = true;
             lastErrMsg = data.message || 'Gagal menyimpan pesanan.';
-            continue; // skip invalid/rejected row and keep flushing remaining orders
+            continue;
           }
 
           await removeQueuedOrder(order.order_id);
           this.queue = this.queue.filter((q) => q.order_id !== order.order_id);
 
-          const updated = this.history.find((h) => h.order_id === order.order_id);
+          const updated = this.localHistory.find((h) => h.order_id === order.order_id);
           if (updated) {
             const next: SalesHistoryItem = {
               ...updated,
@@ -282,15 +382,18 @@ class SyncEngine {
               ref_order: data.ref_order || updated.ref_order,
               photo_url: data.photo_url || updated.photo_url,
             };
-            this.history = this.history.map((h) => (h.order_id === order.order_id ? next : h));
+            this.localHistory = this.localHistory.map((h) =>
+              h.order_id === order.order_id ? next : h
+            );
             await saveHistoryItem(next);
           }
+          this.recomputeHistory();
           this.emit();
         } catch (err) {
           clearTimeout(timer);
           sawRetryableError = true;
           lastErrMsg = err instanceof Error ? err.message : String(err);
-          break; // network/timeout failure: back off and retry later
+          break;
         }
       }
 
@@ -321,13 +424,22 @@ class SyncEngine {
   }
 
   getInitialProducts(): Product[] {
-    return readMenuCache() || DEFAULT_PRODUCTS;
+    const cached = readMenuCache();
+    if (cached && cached.length > 0) return normalizeProducts(cached);
+    return DEFAULT_PRODUCTS;
+  }
+
+  updateMenuCache(products: Product[]): void {
+    writeMenuCache(products);
   }
 
   async fetchMenu(): Promise<{ products: Product[]; source: 'live' | 'cache' | 'bundled' }> {
     if (!this.apiUrl || !this.isOnline) {
       const cached = readMenuCache();
-      return { products: cached || DEFAULT_PRODUCTS, source: cached ? 'cache' : 'bundled' };
+      return {
+        products: cached ? normalizeProducts(cached) : DEFAULT_PRODUCTS,
+        source: cached ? 'cache' : 'bundled',
+      };
     }
 
     const controller = new AbortController();
@@ -338,16 +450,108 @@ class SyncEngine {
       });
       clearTimeout(timer);
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
-      const data = (await res.json()) as { status?: string; products?: Product[] };
+      const data = (await res.json()) as { status?: string; products?: unknown[] };
       if (data.status === 'ok' && Array.isArray(data.products) && data.products.length > 0) {
-        writeMenuCache(data.products);
-        return { products: data.products, source: 'live' };
+        const normalized = normalizeProducts(data.products);
+        writeMenuCache(normalized);
+        return { products: normalized, source: 'live' };
       }
       throw new Error('Respons menu kosong.');
     } catch {
       clearTimeout(timer);
       const cached = readMenuCache();
-      return { products: cached || DEFAULT_PRODUCTS, source: cached ? 'cache' : 'bundled' };
+      return {
+        products: cached ? normalizeProducts(cached) : DEFAULT_PRODUCTS,
+        source: cached ? 'cache' : 'bundled',
+      };
+    }
+  }
+
+  async fetchOrders(): Promise<{ count: number; source: 'live' | 'cache' }> {
+    if (!this.apiUrl || !this.isOnline) {
+      return { count: this.history.length, source: 'cache' };
+    }
+
+    this.isLoadingOrders = true;
+    this.emit();
+
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 15000);
+    try {
+      const res = await fetch(`${this.apiUrl}?action=getOrders&t=${Date.now()}`, {
+        signal: controller.signal,
+      });
+      clearTimeout(timer);
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const data = (await res.json()) as {
+        status?: string;
+        orders?: SalesHistoryItem[];
+      };
+      if (data.status === 'ok' && Array.isArray(data.orders)) {
+        this.remoteOrders = data.orders;
+        writeRemoteOrdersCache(data.orders);
+        this.recomputeHistory();
+        return { count: this.history.length, source: 'live' };
+      }
+      throw new Error('Respons pesanan tidak dikenali. Perbarui Code.gs ke versi terbaru.');
+    } finally {
+      clearTimeout(timer);
+      this.isLoadingOrders = false;
+      this.emit();
+    }
+  }
+
+  async restockProduct(
+    product: Product,
+    addQty: number
+  ): Promise<{ previous_stock: number; new_stock: number }> {
+    if (!this.apiUrl) {
+      throw new Error('URL Apps Script belum diatur.');
+    }
+    if (!this.isOnline) {
+      throw new Error('Restock memerlukan koneksi internet.');
+    }
+    const cleanQty = Math.round(Number(addQty) || 0);
+    if (cleanQty <= 0) {
+      throw new Error('Jumlah tambah stok harus lebih dari 0.');
+    }
+
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 15000);
+    try {
+      const res = await fetch(this.apiUrl, {
+        method: 'POST',
+        headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+        body: JSON.stringify({
+          action: 'restockProduct',
+          productId: product.id,
+          sku: product.sku,
+          name: product.name,
+          add_qty: cleanQty,
+        }),
+        signal: controller.signal,
+      });
+      clearTimeout(timer);
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const data = (await res.json()) as {
+        status?: string;
+        message?: string;
+        previous_stock?: number;
+        new_stock?: number;
+      };
+      if (data.status !== 'ok' || typeof data.new_stock !== 'number') {
+        throw new Error(
+          data.message || 'Gagal restock. Pastikan Code.gs sudah diperbarui ke versi terbaru.'
+        );
+      }
+      return {
+        previous_stock:
+          typeof data.previous_stock === 'number' ? data.previous_stock : product.stock,
+        new_stock: data.new_stock,
+      };
+    } catch (err) {
+      clearTimeout(timer);
+      throw err;
     }
   }
 

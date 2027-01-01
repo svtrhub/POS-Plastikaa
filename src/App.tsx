@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { ShoppingBag, X } from 'lucide-react';
 import { CATEGORIES } from './constants';
 import { Header, ActiveTab } from './components/Header';
+import { InventoryView } from './components/InventoryView';
 import { OrderPanel, NumpadMode } from './components/OrderPanel';
 import { OrdersView } from './components/OrdersView';
 import { ProductCard } from './components/ProductCard';
@@ -60,6 +61,7 @@ export default function App() {
     queue: [],
     history: [],
     isSyncing: false,
+    isLoadingOrders: false,
     hasError: false,
     apiUrl: syncEngine.getApiUrl(),
     isOnline: typeof navigator !== 'undefined' ? navigator.onLine : true,
@@ -105,6 +107,7 @@ export default function App() {
       void syncEngine.fetchMenu().then((res) => {
         if (res.source === 'live') setProducts(res.products);
       });
+      void syncEngine.fetchOrders().catch(() => {});
     }
     return () => {
       unsubSync();
@@ -136,6 +139,11 @@ export default function App() {
     }
     return counts;
   }, [products]);
+
+  const lowStockCount = useMemo(
+    () => products.filter((p) => p.trackInventory && p.stock <= 5).length,
+    [products]
+  );
 
   const filteredProducts = useMemo(() => {
     const tokens = searchQuery.trim().toLowerCase().split(/\s+/).filter(Boolean);
@@ -360,6 +368,19 @@ export default function App() {
       };
 
       const saved = await syncEngine.enqueueOrder(order);
+
+      // Optimistically decrement local stock for immediate cashier visibility
+      setProducts((prev) => {
+        const qtyById = new Map(orderItems.map((i) => [i.productId, i.qty]));
+        const next = prev.map((p) => {
+          const sold = qtyById.get(p.id);
+          if (!sold || !p.trackInventory) return p;
+          return { ...p, stock: Math.max(0, p.stock - sold) };
+        });
+        syncEngine.updateMenuCache(next);
+        return next;
+      });
+
       playTone('success');
       handleClearCart();
       setIsMobileCartOpen(false);
@@ -425,6 +446,48 @@ export default function App() {
     }
   }, [syncState.apiUrl, syncState.queue.length, showToast]);
 
+  const handleRefreshOrders = useCallback(async () => {
+    try {
+      const res = await syncEngine.fetchOrders();
+      showToast(
+        res.source === 'live'
+          ? `Pesanan dimuat (${res.count})`
+          : 'Menampilkan cache pesanan lokal'
+      );
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'Gagal memuat pesanan', 'error');
+    }
+  }, [showToast]);
+
+  const handleRestock = useCallback(
+    async (product: Product, addQty: number) => {
+      try {
+        const result = await syncEngine.restockProduct(product, addQty);
+        setProducts((prev) => {
+          const next = prev.map((p) =>
+            p.id === product.id ? { ...p, stock: result.new_stock } : p
+          );
+          syncEngine.updateMenuCache(next);
+          return next;
+        });
+        playTone('success');
+        showToast(`${product.name}: ${result.previous_stock} → ${result.new_stock}`);
+      } catch (err) {
+        playTone('error');
+        showToast(err instanceof Error ? err.message : 'Gagal restock', 'error');
+        throw err;
+      }
+    },
+    [showToast]
+  );
+
+  const handleTabChange = useCallback((tab: ActiveTab) => {
+    setActiveTab(tab);
+    if (tab === 'pesanan' && syncEngine.getApiUrl()) {
+      void syncEngine.fetchOrders().catch(() => {});
+    }
+  }, []);
+
   const handleSyncMenu = useCallback(async () => {
     setIsSyncingMenu(true);
     const res = await syncEngine.fetchMenu();
@@ -472,7 +535,7 @@ export default function App() {
     <div className="h-full flex flex-col bg-[#F5F5F2]">
       <Header
         activeTab={activeTab}
-        onTabChange={setActiveTab}
+        onTabChange={handleTabChange}
         searchQuery={searchQuery}
         onSearchChange={setSearchQuery}
         printerStatus={printerState.status}
@@ -485,13 +548,14 @@ export default function App() {
           }
         }}
         isOnline={syncState.isOnline}
-        isSyncing={syncState.isSyncing || isSyncingMenu}
+        isSyncing={syncState.isSyncing || isSyncingMenu || syncState.isLoadingOrders}
         hasSyncError={syncState.hasError}
         queueLength={syncState.queue.length}
         hasApiUrl={Boolean(syncState.apiUrl)}
         onSyncClick={() => void handleSyncClick()}
         onOpenSettings={() => setIsSettingsOpen(true)}
         ordersCount={syncState.history.length}
+        lowStockCount={lowStockCount}
       />
 
       {activeTab === 'kasir' ? (
@@ -610,12 +674,24 @@ export default function App() {
             </div>
           )}
         </div>
-      ) : (
+      ) : activeTab === 'pesanan' ? (
         <OrdersView
           history={syncState.history}
+          searchQuery={searchQuery}
+          isLoadingOrders={syncState.isLoadingOrders}
           isPrinterConnected={printerState.status === 'connected'}
+          onRefreshOrders={() => void handleRefreshOrders()}
           onReprint={(order) => void handleReprint(order)}
+          onConnectPrinter={() => void handleConnectPrinter(false)}
           onViewPhoto={(url) => setPhotoViewerUrl(url)}
+        />
+      ) : (
+        <InventoryView
+          products={products}
+          searchQuery={searchQuery}
+          isSyncingMenu={isSyncingMenu}
+          onSyncMenu={() => void handleSyncMenu()}
+          onRestock={handleRestock}
         />
       )}
 
