@@ -1,0 +1,8 @@
+node_modules/
+dist/
+local-archive/
+xprinter-official-docs/
+LightBlue/
+.env
+.env.local
+.DS_Store

@@ -1,0 +1,331 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Tes BLE RPP02N (XP-58IIZ) di Bluefy</title>
+  <style>
+    * { box-sizing: border-box; }
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+      max-width: 600px;
+      margin: 0 auto;
+      padding: 16px;
+      background: #f5f5f7;
+      color: #1d1d1f;
+      line-height: 1.45;
+    }
+    h1 { font-size: 1.25rem; margin: 0 0 12px; }
+    h2 { font-size: 1rem; margin: 0 0 8px; }
+    .card {
+      background: #fff;
+      border-radius: 12px;
+      padding: 14px;
+      margin-bottom: 12px;
+      box-shadow: 0 1px 3px rgba(0, 0, 0, 0.08);
+    }
+    .status-row { font-size: 0.9rem; margin: 4px 0; }
+    .ok { color: #0a7a2f; font-weight: 600; }
+    .warn { color: #c0392b; font-weight: 600; }
+    .note { font-size: 0.85rem; color: #555; margin: 8px 0 0; }
+    button {
+      display: block;
+      width: 100%;
+      padding: 12px 14px;
+      margin-top: 8px;
+      font-size: 0.95rem;
+      font-weight: 600;
+      border: 0;
+      border-radius: 10px;
+      cursor: pointer;
+      background: #0071e3;
+      color: #fff;
+    }
+    button.secondary { background: #5856d6; }
+    button.danger { background: #e67e22; }
+    button.print { background: #1e8e3e; }
+    button.ghost {
+      width: auto;
+      display: inline-block;
+      margin: 0;
+      padding: 6px 12px;
+      font-size: 0.8rem;
+      background: #e5e5ea;
+      color: #1d1d1f;
+    }
+    button:disabled { opacity: 0.45; cursor: not-allowed; }
+    .log-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-bottom: 8px;
+    }
+    pre {
+      background: #111;
+      color: #d4f7dc;
+      padding: 12px;
+      border-radius: 8px;
+      font-size: 0.8rem;
+      white-space: pre-wrap;
+      word-break: break-word;
+      max-height: 280px;
+      overflow-y: auto;
+      margin: 0;
+    }
+  </style>
+</head>
+<body>
+  <h1>Tes &amp; Diagnostik BLE RPP02N (XP-58IIZ)</h1>
+
+  <div class="card">
+    <div id="statusSecure" class="status-row"></div>
+    <div id="statusBT" class="status-row"></div>
+    <div id="statusConn" class="status-row">Printer: <span class="warn">Belum terhubung</span></div>
+    <p class="note">
+      <strong>Checklist sebelum tes:</strong> Tutup paksa <b>LightBlue / PrintGo / Recifab</b>,
+      dan pastikan <b>RPP02N</b> tidak sedang berstatus <i>Connected</i> di <b>Settings → Bluetooth</b> iPad.
+    </p>
+  </div>
+
+  <div class="card">
+    <h2>Bagian 1 — Bukti Penyebab Gagal Awal</h2>
+    <p class="note">
+      Halaman web BLE generik sering memakai filter nama <code>XP</code> / <code>Printer</code> dan UUID
+      <code>000018f0-...</code>. Padahal printer XP-58IIZ kamu mengiklankan nama <b>RPP02N</b> dan Service UUID
+      ISSC <code>49535343-fe7d-4ae5-8fa9-9fafd205e455</code> — makanya awalnya tidak muncul.
+    </p>
+    <button id="btnGeneric" class="danger">1. Scan Filter Generik (XP / Printer)</button>
+  </div>
+
+  <div class="card">
+    <h2>Bagian 2 — Solusi Connect RPP02N</h2>
+    <p class="note">
+      Gunakan filter nama <code>RPP02N</code> (atau scan semua BLE sebagai fallback) dengan
+      <code>optionalServices</code> ISSC yang benar.
+    </p>
+    <button id="btnConnectFilter">2a. Connect RPP02N (Filter Nama)</button>
+    <button id="btnConnectAll" class="secondary">2b. Scan Semua BLE (Fallback)</button>
+  </div>
+
+  <div class="card">
+    <h2>Bagian 3 — Test Print ESC/POS 58mm (&lt; 1 Detik)</h2>
+    <p class="note">
+      Mengirim teks ESC/POS murni (bukan gambar PDF) lebar 32 kolom per baris dalam potongan 20 byte.
+    </p>
+    <button id="btnPrint" class="print" disabled>3. Test Print Struk 58mm</button>
+  </div>
+
+  <div class="card">
+    <div class="log-header">
+      <h2 style="margin:0;">Log Diagnostik</h2>
+      <button id="btnClear" class="ghost">Bersihkan</button>
+    </div>
+    <pre id="log"></pre>
+  </div>
+
+  <script>
+    const SERVICE_UUID = '49535343-fe7d-4ae5-8fa9-9fafd205e455';
+    const WRITE_CHAR_UUID = '49535343-8841-43f4-a8d4-ecbe34729bb3';
+
+    let connectedDevice = null;
+    let writeChar = null;
+
+    const elSecure = document.getElementById('statusSecure');
+    const elBT = document.getElementById('statusBT');
+    const elConn = document.getElementById('statusConn');
+    const elLog = document.getElementById('log');
+    const btnPrint = document.getElementById('btnPrint');
+
+    function log(msg) {
+      const t = new Date().toLocaleTimeString('id-ID', { hour12: false });
+      elLog.textContent += `[${t}] ${msg}\n`;
+      elLog.scrollTop = elLog.scrollHeight;
+    }
+
+    function updateEnvStatus() {
+      const secure = window.isSecureContext;
+      const hasBT = Boolean(navigator.bluetooth);
+      elSecure.innerHTML = secure
+        ? 'Secure Context (HTTPS/localhost): <span class="ok">OK</span>'
+        : 'Secure Context (HTTPS/localhost): <span class="warn">TIDAK — Web Bluetooth butuh HTTPS!</span>';
+      elBT.innerHTML = hasBT
+        ? 'Web Bluetooth API: <span class="ok">Tersedia</span>'
+        : 'Web Bluetooth API: <span class="warn">Tidak tersedia — buka di Bluefy, bukan Safari!</span>';
+      if (!secure) log('PERINGATAN: Buka halaman ini lewat HTTPS (mis. GitHub Pages) atau localhost.');
+      if (!hasBT) log('PERINGATAN: navigator.bluetooth tidak ada. Pastikan dibuka lewat aplikasi Bluefy di iPad.');
+    }
+
+    function setConnected(label, ok) {
+      elConn.innerHTML = ok
+        ? `Printer: <span class="ok">${label}</span>`
+        : `Printer: <span class="warn">${label}</span>`;
+      btnPrint.disabled = !ok;
+    }
+
+    function ensureBT() {
+      if (!navigator.bluetooth) {
+        log('GAGAL: navigator.bluetooth tidak tersedia. Gunakan Bluefy (HTTPS).');
+        return false;
+      }
+      return true;
+    }
+
+    async function connectWithOptions(options, label) {
+      if (!ensureBT()) return;
+      log(`Memulai scan: ${label}...`);
+      try {
+        const device = await navigator.bluetooth.requestDevice(options);
+        log(`Ditemukan: "${device.name || '(tanpa nama)'}" (id: ${device.id})`);
+
+        device.addEventListener('gattserverdisconnected', () => {
+          log('Koneksi BLE terputus.');
+          writeChar = null;
+          setConnected('Terputus', false);
+        });
+
+        log('Menghubungkan ke GATT server...');
+        const server = await device.gatt.connect();
+
+        log(`Mengambil Service ${SERVICE_UUID}...`);
+        const service = await server.getPrimaryService(SERVICE_UUID);
+
+        log(`Mengambil Characteristic ${WRITE_CHAR_UUID}...`);
+        const char = await service.getCharacteristic(WRITE_CHAR_UUID);
+
+        const p = char.properties;
+        const props = [
+          p.read && 'read',
+          p.write && 'write',
+          p.writeWithoutResponse && 'writeWithoutResponse',
+          p.notify && 'notify',
+        ].filter(Boolean).join(', ');
+
+        connectedDevice = device;
+        writeChar = char;
+        setConnected(`Terhubung (${device.name || 'RPP02N'})`, true);
+        log(`BERHASIL! Characteristic siap. Properti: [${props}]`);
+      } catch (err) {
+        log(`ERROR (${label}): ${err && err.message ? err.message : err}`);
+      }
+    }
+
+    function buildReceipt58mm() {
+      const ESC = 0x1b;
+      const enc = new TextEncoder();
+      const line = '--------------------------------\n'; // 32 kolom (58mm)
+      const pad = (left, right) => {
+        const space = Math.max(1, 32 - left.length - right.length);
+        return left + ' '.repeat(space) + right + '\n';
+      };
+      const now = new Date().toLocaleString('id-ID', { hour12: false });
+
+      const chunks = [
+        new Uint8Array([ESC, 0x40]),             // ESC @ (init)
+        new Uint8Array([ESC, 0x61, 0x01]),       // align center
+        new Uint8Array([ESC, 0x45, 0x01]),       // bold on
+        enc.encode('TES STRUK RPP02N\n'),
+        new Uint8Array([ESC, 0x45, 0x00]),       // bold off
+        enc.encode('Bluefy Web BLE - 58mm\n'),
+        new Uint8Array([ESC, 0x61, 0x00]),       // align left
+        enc.encode(line),
+        enc.encode(pad('1x Es Kopi Susu', 'Rp15.000')),
+        enc.encode(pad('2x Roti Bakar', 'Rp24.000')),
+        enc.encode(line),
+        new Uint8Array([ESC, 0x45, 0x01]),       // bold on
+        enc.encode(pad('TOTAL', 'Rp39.000')),
+        new Uint8Array([ESC, 0x45, 0x00]),       // bold off
+        enc.encode(line),
+        new Uint8Array([ESC, 0x61, 0x01]),       // align center
+        enc.encode(`${now}\n`),
+        enc.encode('ESC/POS teks murni - OK!\n'),
+        enc.encode('\n\n\n\n'),                  // 4 line feeds
+      ];
+
+      const totalLen = chunks.reduce((sum, a) => sum + a.length, 0);
+      const out = new Uint8Array(totalLen);
+      let offset = 0;
+      for (const a of chunks) {
+        out.set(a, offset);
+        offset += a.length;
+      }
+      return out;
+    }
+
+    const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+    async function printTestReceipt() {
+      if (!writeChar) {
+        log('GAGAL: Printer belum terhubung.');
+        return;
+      }
+      btnPrint.disabled = true;
+      try {
+        const payload = buildReceipt58mm();
+        const chunkSize = 20;
+        const canWriteNoResp = typeof writeChar.writeValueWithoutResponse === 'function'
+          && writeChar.properties.writeWithoutResponse;
+        const mode = canWriteNoResp ? 'writeValueWithoutResponse' : 'writeValue';
+
+        log(`Mengirim ${payload.length} byte (chunk ${chunkSize} byte, mode ${mode})...`);
+        const t0 = performance.now();
+
+        for (let i = 0; i < payload.length; i += chunkSize) {
+          const chunk = payload.slice(i, i + chunkSize);
+          if (canWriteNoResp) {
+            await writeChar.writeValueWithoutResponse(chunk);
+          } else {
+            await writeChar.writeValue(chunk);
+          }
+          await sleep(15);
+        }
+
+        const elapsed = Math.round(performance.now() - t0);
+        log(`SELESAI! Terkirim ${payload.length} byte dalam ${elapsed} ms.`);
+      } catch (err) {
+        log(`ERROR saat print: ${err && err.message ? err.message : err}`);
+      } finally {
+        if (writeChar) btnPrint.disabled = false;
+      }
+    }
+
+    document.getElementById('btnGeneric').addEventListener('click', async () => {
+      if (!ensureBT()) return;
+      log('--- Uji Filter Generik ---');
+      log('Filter: namePrefix ["XP", "Printer"], optionalServices: ["000018f0-..."]');
+      log('Catatan: RPP02N TIDAK akan muncul karena nama BLE-nya "RPP02N" & service UUID-nya ISSC "49535343-...", bukan XP/Printer/18f0.');
+      try {
+        const device = await navigator.bluetooth.requestDevice({
+          filters: [{ namePrefix: 'XP' }, { namePrefix: 'Printer' }],
+          optionalServices: ['000018f0-0000-1000-8000-00805f9b34fb'],
+        });
+        log(`Perangkat ditemukan dari filter generik: "${device.name || '(tanpa nama)'}"`);
+      } catch (err) {
+        log(`Hasil filter generik: ${err && err.message ? err.message : err}`);
+      }
+    });
+
+    document.getElementById('btnConnectFilter').addEventListener('click', () => {
+      connectWithOptions(
+        { filters: [{ namePrefix: 'RPP02N' }], optionalServices: [SERVICE_UUID] },
+        'Filter nama RPP02N'
+      );
+    });
+
+    document.getElementById('btnConnectAll').addEventListener('click', () => {
+      connectWithOptions(
+        { acceptAllDevices: true, optionalServices: [SERVICE_UUID] },
+        'Scan semua BLE'
+      );
+    });
+
+    btnPrint.addEventListener('click', printTestReceipt);
+
+    document.getElementById('btnClear').addEventListener('click', () => {
+      elLog.textContent = '';
+    });
+
+    updateEnvStatus();
+    log('Siap. Jalankan langkah 1 untuk bukti, lalu langkah 2a/2b untuk connect.');
+  </script>
+</body>
+</html>

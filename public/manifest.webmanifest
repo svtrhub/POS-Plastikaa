@@ -1,0 +1,18 @@
+{
+  "name": "Plastikaa POS",
+  "short_name": "Plastikaa",
+  "description": "Kasir cepat Plastikaa dengan cetak thermal BLE 58mm & sinkronisasi offline.",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#F4F6F8",
+  "theme_color": "#0B3B49",
+  "icons": [
+    {
+      "src": "./logo.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    }
+  ]
+}

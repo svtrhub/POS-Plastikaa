@@ -1,0 +1,52 @@
+export type PaymentMethod = 'Tunai' | 'QRIS';
+
+export interface Product {
+  id: string;
+  sku: string;
+  name: string;
+  price: number;
+  category: string;
+  unit: string;
+}
+
+export interface IndexedProduct extends Product {
+  _search: string;
+}
+
+export interface OrderItem {
+  productId: string;
+  sku: string;
+  name: string;
+  qty: number;
+  unit_price: number;
+}
+
+export interface QueuedOrder {
+  action: 'submitOrder';
+  order_id: string;
+  receipt_no: string;
+  timestamp: string;
+  payment_method: PaymentMethod;
+  discount_total: number;
+  gross_total: number;
+  net_total: number;
+  items: OrderItem[];
+  photo_base64: string;
+  photo_mime: string;
+}
+
+export interface SalesHistoryItem {
+  order_id: string;
+  receipt_no: string;
+  ref_order?: string;
+  timestamp: string;
+  payment_method: PaymentMethod;
+  discount_total: number;
+  gross_total: number;
+  net_total: number;
+  items_count: number;
+  items: OrderItem[];
+  photo_url?: string;
+  photo_base64?: string;
+  is_local_pending?: boolean;
+}
