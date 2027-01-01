@@ -83,7 +83,7 @@ export const Header: React.FC<HeaderProps> = ({
 
   return (
     <header className="header-glass shrink-0 z-30 pt-[env(safe-area-inset-top,0px)]">
-      <div className="h-14 px-3 sm:px-4 flex items-center gap-2 sm:gap-3">
+      <div className="px-3 sm:px-4 py-2 md:py-0 md:h-14 flex flex-wrap md:flex-nowrap items-center gap-2 md:gap-3">
         {/* Brand */}
         <div className="hidden md:flex items-center shrink-0">
           <span className="font-semibold text-[15px] tracking-[-0.015em] text-[#141A19]">
@@ -92,7 +92,7 @@ export const Header: React.FC<HeaderProps> = ({
         </div>
 
         {/* Segmented tabs: Kasir | Pesanan | Stok */}
-        <nav className="flex items-center bg-[#ECECE7] p-1 rounded-[10px] h-11 shrink-0">
+        <nav className="order-1 md:order-none flex items-center bg-[#ECECE7] p-1 rounded-[10px] h-11 shrink-0">
           <button
             type="button"
             onClick={() => onTabChange('kasir')}
@@ -129,7 +129,7 @@ export const Header: React.FC<HeaderProps> = ({
         </nav>
 
         {/* Instant Search Bar across all 3 tabs — 16px prevents iPadOS auto-zoom */}
-        <div className="relative flex-1 min-w-[100px] max-w-lg mx-1">
+        <div className="relative order-3 w-full md:order-none md:w-auto md:flex-1 md:min-w-[140px] md:max-w-lg md:mx-1">
           <Search
             strokeWidth={1.6}
             className="w-4 h-4 text-[#636E6B] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none"
@@ -160,12 +160,12 @@ export const Header: React.FC<HeaderProps> = ({
         </div>
 
         {/* Solid status buttons (Option B) with icons + sentence case */}
-        <div className="flex items-center gap-1.5 shrink-0 ml-auto">
+        <div className="order-2 md:order-none ml-auto flex items-center gap-1.5 shrink-0">
           <button
             type="button"
             onClick={onPrinterClick}
             aria-label={isConnected ? `Printer siap: ${printerName || 'RPP02N'}` : 'Hubungkan Printer BLE'}
-            className={`tactile h-10 px-2.5 sm:px-3 rounded-lg text-[13px] font-medium flex items-center justify-center gap-1.5 whitespace-nowrap ${printerBtnClass}`}
+            className={`tactile h-10 w-10 sm:w-auto sm:px-3 rounded-lg text-[13px] font-medium flex items-center justify-center gap-1.5 whitespace-nowrap ${printerBtnClass}`}
             title={isConnected ? `Terhubung: ${printerName || 'RPP02N'}` : 'Hubungkan Printer BLE'}
           >
             {isConnecting ? (
@@ -180,7 +180,7 @@ export const Header: React.FC<HeaderProps> = ({
             type="button"
             onClick={onSyncClick}
             aria-label={syncText}
-            className={`tactile h-10 px-2.5 sm:px-3 rounded-lg text-[13px] font-medium flex items-center justify-center gap-1.5 num whitespace-nowrap ${syncBtnClass}`}
+            className={`tactile h-10 w-10 sm:w-auto sm:px-3 rounded-lg text-[13px] font-medium flex items-center justify-center gap-1.5 num whitespace-nowrap ${syncBtnClass}`}
             title={hasSyncError && lastSyncError ? `Error: ${lastSyncError}` : 'Ketuk untuk sinkronisasi'}
           >
             {syncIcon}
