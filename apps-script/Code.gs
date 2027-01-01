@@ -67,7 +67,6 @@ function doGet(e) {
       count: result.products.length,
       products: result.products,
       warnings: result.warnings,
-      stockServerComputed: true,
     });
   } catch (err) {
     return jsonResponse_({

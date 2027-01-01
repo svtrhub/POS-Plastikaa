@@ -297,6 +297,15 @@ export default function App() {
     };
   }, [applyFetchedProducts, showToast]);
 
+  // B1: serverSold basi setelah antrean tersinkron → refetch menu saat sync selesai & antrean berkurang
+  const queueLenAtIdle = useRef(0);
+  useEffect(() => {
+    if (syncState.isSyncing) return;
+    const len = syncState.queue.length;
+    if (len < queueLenAtIdle.current) void syncMenu();
+    queueLenAtIdle.current = len;
+  }, [syncState.isSyncing, syncState.queue.length, syncMenu]);
+
   useEffect(() => {
     const handleBeforeUnload = (e: BeforeUnloadEvent) => {
       if (orderItems.length > 0 || syncState.queue.length > 0) {
