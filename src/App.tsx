@@ -2,7 +2,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { ShoppingBag, X } from 'lucide-react';
 import { CATEGORIES } from './constants';
 import { Header, ActiveTab } from './components/Header';
-import { InventoryView } from './components/InventoryView';
+import { InventoryView, StockProductEntry } from './components/InventoryView';
 import { OrderPanel, NumpadMode } from './components/OrderPanel';
 import { OrdersView } from './components/OrdersView';
 import { ProductCard } from './components/ProductCard';
@@ -116,33 +116,89 @@ export default function App() {
     };
   }, []);
 
+  // Fixed SKU reference map (only for unique SKUs so duplicate SKUs never mislabel items)
+  const productNameBySku = useMemo(() => {
+    const counts = new Map<string, number>();
+    for (const p of products) {
+      const k = p.sku.trim().toUpperCase();
+      if (!k) continue;
+      counts.set(k, (counts.get(k) || 0) + 1);
+    }
+    const map = new Map<string, string>();
+    for (const p of products) {
+      const k = p.sku.trim().toUpperCase();
+      if (k && counts.get(k) === 1) {
+        map.set(k, p.name);
+      }
+    }
+    return map;
+  }, [products]);
+
+  // Compute net sold quantity per SKU from ALL orders (Sheet + local pending; refunds cancel sales)
+  const soldBySku = useMemo(() => {
+    const map = new Map<string, number>();
+    for (const order of syncState.history) {
+      const isRefund =
+        order.net_total < 0 || /^PENGEMBALIAN DANA/i.test(order.ref_order || '');
+      const sign = isRefund ? -1 : 1;
+      for (const item of order.items) {
+        const k = item.sku.trim().toUpperCase();
+        if (!k) continue;
+        map.set(k, (map.get(k) || 0) + sign * item.qty);
+      }
+    }
+    for (const [k, v] of map.entries()) {
+      if (v < 0) map.set(k, 0);
+    }
+    return map;
+  }, [syncState.history]);
+
+  // Live remaining stock derived from Sheet stock minus net sold per SKU
+  const stockEntries: StockProductEntry[] = useMemo(
+    () =>
+      products.map((p) => {
+        const k = p.sku.trim().toUpperCase();
+        const soldQty = k ? soldBySku.get(k) || 0 : 0;
+        const remainingStock = p.trackInventory ? Math.max(0, p.stock - soldQty) : p.stock;
+        return {
+          product: { ...p, stock: remainingStock },
+          baseStock: p.stock,
+          soldQty,
+          remainingStock,
+        };
+      }),
+    [products, soldBySku]
+  );
+
+  const liveProducts = useMemo(() => stockEntries.map((e) => e.product), [stockEntries]);
+
   // Pre-indexed product list for 0ms multi-token search across 187+ SKUs
   const indexedProducts: IndexedProduct[] = useMemo(
     () =>
-      products.map((p) => ({
+      liveProducts.map((p) => ({
         ...p,
         _search: `${p.sku} ${p.name} ${p.category}`.toLowerCase(),
       })),
-    [products]
+    [liveProducts]
   );
 
   const productById = useMemo(() => {
     const map = new Map<string, Product>();
-    for (const p of products) map.set(p.id, p);
+    for (const p of liveProducts) map.set(p.id, p);
     return map;
-  }, [products]);
+  }, [liveProducts]);
 
   const categoryCounts = useMemo(() => {
     const counts: Record<string, number> = {};
-    for (const p of products) {
+    for (const p of liveProducts) {
       counts[p.category] = (counts[p.category] || 0) + 1;
     }
     return counts;
-  }, [products]);
+  }, [liveProducts]);
 
   const lowStockCount = useMemo(
-    () => products.filter((p) => p.trackInventory && p.stock <= 5).length,
-    [products]
+    () => liveProducts.filter((p) => p.trackInventory && p.stock <= 5).length,
+    [liveProducts]
   );
 
   const filteredProducts = useMemo(() => {
@@ -332,7 +388,17 @@ export default function App() {
   const handleReprint = useCallback(
     async (order: SalesHistoryItem) => {
       try {
-        const ms = await printOrderReceipt(order);
+        const canonicalOrder = {
+          ...order,
+          items: order.items.map((item) => {
+            const key = item.sku.trim().toUpperCase();
+            return {
+              ...item,
+              name: (key && productNameBySku.get(key)) || item.name,
+            };
+          }),
+        };
+        const ms = await printOrderReceipt(canonicalOrder);
         playTone('success');
         showToast(`Cetak ulang selesai (${ms} ms).`);
       } catch (err) {
@@ -340,7 +406,7 @@ export default function App() {
         showToast(err instanceof Error ? err.message : 'Gagal cetak ulang.', 'error');
       }
     },
-    [showToast]
+    [productNameBySku, showToast]
   );
 
   const handleSubmitOrder = useCallback(async () => {
@@ -368,19 +434,7 @@ export default function App() {
       };
 
       const saved = await syncEngine.enqueueOrder(order);
-
-      // Optimistically decrement local stock for immediate cashier visibility
-      setProducts((prev) => {
-        const qtyById = new Map(orderItems.map((i) => [i.productId, i.qty]));
-        const next = prev.map((p) => {
-          const sold = qtyById.get(p.id);
-          if (!sold || !p.trackInventory) return p;
-          return { ...p, stock: Math.max(0, p.stock - sold) };
-        });
-        syncEngine.updateMenuCache(next);
-        return next;
-      });
-
+      // Local stock automatically recalculates via soldBySku from syncState.history
       playTone('success');
       handleClearCart();
       setIsMobileCartOpen(false);
@@ -459,31 +513,28 @@ export default function App() {
     }
   }, [showToast]);
 
-  const handleRestock = useCallback(
-    async (product: Product, addQty: number) => {
-      try {
-        const result = await syncEngine.restockProduct(product, addQty);
-        setProducts((prev) => {
-          const next = prev.map((p) =>
-            p.id === product.id ? { ...p, stock: result.new_stock } : p
-          );
-          syncEngine.updateMenuCache(next);
-          return next;
-        });
-        playTone('success');
-        showToast(`${product.name}: ${result.previous_stock} → ${result.new_stock}`);
-      } catch (err) {
-        playTone('error');
-        showToast(err instanceof Error ? err.message : 'Gagal restock', 'error');
-        throw err;
-      }
-    },
-    [showToast]
-  );
+  const handleSyncStock = useCallback(async () => {
+    setIsSyncingMenu(true);
+    try {
+      const [menuRes] = await Promise.all([
+        syncEngine.fetchMenu(),
+        syncEngine.fetchOrders().catch(() => null),
+      ]);
+      setProducts(menuRes.products);
+      showToast(
+        menuRes.source === 'live'
+          ? `Stok sinkron (${menuRes.products.length} produk)`
+          : 'Menampilkan cache stok lokal',
+        menuRes.source === 'live' ? 'info' : 'error'
+      );
+    } finally {
+      setIsSyncingMenu(false);
+    }
+  }, [showToast]);
 
   const handleTabChange = useCallback((tab: ActiveTab) => {
     setActiveTab(tab);
-    if (tab === 'pesanan' && syncEngine.getApiUrl()) {
+    if ((tab === 'pesanan' || tab === 'stok') && syncEngine.getApiUrl()) {
       void syncEngine.fetchOrders().catch(() => {});
     }
   }, []);
@@ -677,6 +728,7 @@ export default function App() {
       ) : activeTab === 'pesanan' ? (
         <OrdersView
           history={syncState.history}
+          productNameBySku={productNameBySku}
           searchQuery={searchQuery}
           isLoadingOrders={syncState.isLoadingOrders}
           isPrinterConnected={printerState.status === 'connected'}
@@ -687,11 +739,10 @@ export default function App() {
         />
       ) : (
         <InventoryView
-          products={products}
+          entries={stockEntries}
           searchQuery={searchQuery}
-          isSyncingMenu={isSyncingMenu}
-          onSyncMenu={() => void handleSyncMenu()}
-          onRestock={handleRestock}
+          isSyncing={isSyncingMenu || syncState.isLoadingOrders}
+          onSyncAll={() => void handleSyncStock()}
         />
       )}
 

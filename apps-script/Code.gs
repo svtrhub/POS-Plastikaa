@@ -5,6 +5,11 @@
  * Extensions -> Apps Script -> paste seluruh file ini
  * Update deployment: Deploy -> Manage deployments -> Edit (ikon pensil) -> Version: New version -> Deploy
  * (URL /exec tetap sama.)
+ *
+ * Catatan stok:
+ * Kolom D (Jumlah Stok) di plastikaa-daftar_produk sepenuhnya dikelola manual (stok awal + restock manual).
+ * Aplikasi POS menghitung sisa stok otomatis berdasarkan referensi SKU:
+ *   Sisa Stok = Jumlah Stok (Sheet) - Total Terjual (semua pesanan di plastikaa-daftar_pesanan)
  */
 
 const PRODUK_SHEET_ID = '1eUy2VNXD9MWZ11B-hUIH-dLLt91j7e-jQFVFsEKR8C4';
@@ -53,11 +58,6 @@ function doPost(e) {
 
     const payload = JSON.parse(e.postData.contents);
     const action = payload.action || 'submitOrder';
-
-    if (action === 'restockProduct') {
-      const result = restockProduct_(payload);
-      return jsonResponse_(result);
-    }
 
     if (action !== 'submitOrder') {
       throw new Error('Action tidak dikenal: ' + action);
@@ -128,9 +128,6 @@ function doPost(e) {
       photoUrl,                 // J: Bukti QRIS
     ]);
 
-    // Kurangi stok secara otomatis di plastikaa-daftar_produk (kolom D)
-    const updatedStocks = adjustInventoryForOrder_(items);
-
     if (receiptNo) {
       cache.put('RCP_' + receiptNo, '1', 21600);
     }
@@ -141,7 +138,6 @@ function doPost(e) {
       receipt_no: receiptNo,
       ref_order: refOrder,
       photo_url: photoUrl,
-      updated_stocks: updatedStocks,
     });
   } catch (err) {
     return jsonResponse_({
@@ -188,102 +184,6 @@ function readProducts_() {
   return products;
 }
 
-function findProductRowIndex_(values, productId, sku, name) {
-  const normName = String(name || '').trim().replace(/\s+/g, ' ').toLowerCase();
-  const normSku = String(sku || '').trim().toLowerCase();
-
-  // 1. Direct row-N lookup verified against name (handles duplicate SKUs cleanly)
-  const idMatch = String(productId || '').match(/^row-(\d+)$/);
-  if (idMatch) {
-    const idx = parseInt(idMatch[1], 10) - 1;
-    if (idx >= 1 && idx < values.length) {
-      const rowName = String(values[idx][0] || '').trim().replace(/\s+/g, ' ').toLowerCase();
-      if (!normName || rowName === normName) {
-        return idx;
-      }
-    }
-  }
-
-  // 2. Match exact name + sku
-  if (normName && normSku) {
-    for (let i = 1; i < values.length; i++) {
-      const rName = String(values[i][0] || '').trim().replace(/\s+/g, ' ').toLowerCase();
-      const rSku = String(values[i][6] || '').trim().toLowerCase();
-      if (rName === normName && rSku === normSku) return i;
-    }
-  }
-
-  // 3. Fallback: exact name only
-  if (normName) {
-    for (let i = 1; i < values.length; i++) {
-      const rName = String(values[i][0] || '').trim().replace(/\s+/g, ' ').toLowerCase();
-      if (rName === normName) return i;
-    }
-  }
-
-  return -1;
-}
-
-function adjustInventoryForOrder_(items) {
-  const updated = {};
-  if (!Array.isArray(items) || items.length === 0) return updated;
-
-  const ss = SpreadsheetApp.openById(PRODUK_SHEET_ID);
-  const sheet = ss.getSheets()[0];
-  const values = sheet.getDataRange().getValues();
-
-  for (let i = 0; i < items.length; i++) {
-    const item = items[i];
-    const qty = Math.max(0, Math.round(Number(item.qty || 0)));
-    if (qty <= 0) continue;
-
-    const idx = findProductRowIndex_(values, item.productId, item.sku, item.name);
-    if (idx < 1) continue;
-
-    const trackRaw = values[idx][2];
-    const tracked =
-      trackRaw === true || String(trackRaw || 'TRUE').trim().toUpperCase() !== 'FALSE';
-    if (!tracked) continue;
-
-    const currentStock = Math.max(0, Math.round(Number(values[idx][3] || 0)));
-    const nextStock = Math.max(0, currentStock - qty);
-    values[idx][3] = nextStock;
-    sheet.getRange(idx + 1, 4).setValue(nextStock);
-    updated['row-' + (idx + 1)] = nextStock;
-  }
-
-  return updated;
-}
-
-function restockProduct_(payload) {
-  const addQty = Math.round(Number(payload.add_qty || 0));
-  if (!addQty || addQty <= 0 || addQty > 100000) {
-    throw new Error('Jumlah tambah stok harus antara 1 sampai 100.000.');
-  }
-
-  const ss = SpreadsheetApp.openById(PRODUK_SHEET_ID);
-  const sheet = ss.getSheets()[0];
-  const values = sheet.getDataRange().getValues();
-
-  const idx = findProductRowIndex_(values, payload.productId, payload.sku, payload.name);
-  if (idx < 1) {
-    throw new Error('Produk tidak ditemukan di sheet daftar_produk.');
-  }
-
-  const prevStock = Math.max(0, Math.round(Number(values[idx][3] || 0)));
-  const newStock = prevStock + addQty;
-  sheet.getRange(idx + 1, 4).setValue(newStock);
-
-  return {
-    status: 'ok',
-    productId: 'row-' + (idx + 1),
-    name: String(values[idx][0] || '').trim(),
-    previous_stock: prevStock,
-    added: addQty,
-    new_stock: newStock,
-  };
-}
-
 function parseSheetNumber_(val) {
   if (typeof val === 'number' && !isNaN(val)) return Math.round(val);
   const raw = String(val == null ? '' : val).trim();
@@ -296,9 +196,10 @@ function parseSheetNumber_(val) {
     normalized = stripped.replace(/\./g, '').replace(',', '.');
   } else if (stripped.indexOf(',') !== -1) {
     const parts = stripped.split(',');
-    normalized = parts.length === 2 && parts[1].length <= 2
-      ? stripped.replace(',', '.')
-      : stripped.replace(/,/g, '');
+    normalized =
+      parts.length === 2 && parts[1].length <= 2
+        ? stripped.replace(',', '.')
+        : stripped.replace(/,/g, '');
   } else if (/\.\d{3}$/.test(stripped)) {
     normalized = stripped.replace(/\./g, '');
   }

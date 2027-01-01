@@ -5,6 +5,7 @@ import { formatDisplayDateTime, formatRupiah } from '../utils/format';
 
 interface OrdersViewProps {
   history: SalesHistoryItem[];
+  productNameBySku: Map<string, string>;
   searchQuery: string;
   isLoadingOrders: boolean;
   isPrinterConnected: boolean;
@@ -18,6 +19,7 @@ type PaymentFilter = 'ALL' | 'Tunai' | 'QRIS';
 
 export const OrdersView: React.FC<OrdersViewProps> = ({
   history,
+  productNameBySku,
   searchQuery,
   isLoadingOrders,
   isPrinterConnected,
@@ -27,6 +29,11 @@ export const OrdersView: React.FC<OrdersViewProps> = ({
   onViewPhoto,
 }) => {
   const [paymentFilter, setPaymentFilter] = useState<PaymentFilter>('ALL');
+
+  const resolveName = (sku: string, fallback: string) => {
+    const key = sku.trim().toUpperCase();
+    return (key && productNameBySku.get(key)) || fallback;
+  };
 
   const filteredOrders = useMemo(() => {
     const tokens = searchQuery.trim().toLowerCase().split(/\s+/).filter(Boolean);
@@ -39,13 +46,13 @@ export const OrdersView: React.FC<OrdersViewProps> = ({
         order.payment_method,
         order.status || '',
         order.timestamp,
-        ...order.items.map((i) => `${i.sku} ${i.name}`),
+        ...order.items.map((i) => `${i.sku} ${resolveName(i.sku, i.name)} ${i.name}`),
       ]
         .join(' ')
         .toLowerCase();
       return tokens.every((t) => hay.includes(t));
     });
-  }, [history, searchQuery, paymentFilter]);
+  }, [history, searchQuery, paymentFilter, productNameBySku]);
 
   const totalRevenue = useMemo(
     () => filteredOrders.reduce((sum, h) => sum + h.net_total, 0),
@@ -198,7 +205,7 @@ export const OrdersView: React.FC<OrdersViewProps> = ({
                               {item.sku}
                             </span>
                           )}
-                          {item.name}
+                          {resolveName(item.sku, item.name)}
                         </span>
                         {item.unit_price > 0 && (
                           <span className="num text-[#525E5C] shrink-0">

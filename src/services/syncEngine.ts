@@ -519,60 +519,6 @@ class SyncEngine {
     }
   }
 
-  async restockProduct(
-    product: Product,
-    addQty: number
-  ): Promise<{ previous_stock: number; new_stock: number }> {
-    if (!this.apiUrl) {
-      throw new Error('URL Apps Script belum diatur.');
-    }
-    if (!this.isOnline) {
-      throw new Error('Restock memerlukan koneksi internet.');
-    }
-    const cleanQty = Math.round(Number(addQty) || 0);
-    if (cleanQty <= 0) {
-      throw new Error('Jumlah tambah stok harus lebih dari 0.');
-    }
-
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), 15000);
-    try {
-      const res = await fetch(this.apiUrl, {
-        method: 'POST',
-        headers: { 'Content-Type': 'text/plain;charset=utf-8' },
-        body: JSON.stringify({
-          action: 'restockProduct',
-          productId: product.id,
-          sku: product.sku,
-          name: product.name,
-          add_qty: cleanQty,
-        }),
-        signal: controller.signal,
-      });
-      clearTimeout(timer);
-      if (!res.ok) throw new Error(`HTTP ${res.status}`);
-      const data = (await res.json()) as {
-        status?: string;
-        message?: string;
-        previous_stock?: number;
-        new_stock?: number;
-      };
-      if (data.status !== 'ok' || typeof data.new_stock !== 'number') {
-        throw new Error(
-          data.message || 'Gagal restock. Pastikan Code.gs sudah diperbarui ke versi terbaru.'
-        );
-      }
-      return {
-        previous_stock:
-          typeof data.previous_stock === 'number' ? data.previous_stock : product.stock,
-        new_stock: data.new_stock,
-      };
-    } catch (err) {
-      clearTimeout(timer);
-      throw err;
-    }
-  }
-
   dispose() {
     if (this.periodicTimer) clearInterval(this.periodicTimer);
     if (this.retryTimer) clearTimeout(this.retryTimer);
