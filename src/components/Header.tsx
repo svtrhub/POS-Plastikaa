@@ -71,13 +71,8 @@ export const Header: React.FC<HeaderProps> = ({
     <header className="header-glass shrink-0 z-30 pt-[env(safe-area-inset-top,0px)]">
       <div className="h-14 px-4 flex items-center gap-3">
         {/* Brand */}
-        <div className="flex items-center gap-2 shrink-0">
-          <img
-            src="./logo.png"
-            alt="Plastikaa"
-            className="w-7 h-7 rounded-lg object-cover border border-[rgba(17,24,23,0.08)]"
-          />
-          <span className="font-semibold text-[15px] tracking-[-0.015em] text-[#141A19] hidden sm:inline">
+        <div className="flex items-center shrink-0">
+          <span className="font-semibold text-[15px] tracking-[-0.015em] text-[#141A19]">
             Plastikaa
           </span>
         </div>
