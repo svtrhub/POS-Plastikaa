@@ -8,11 +8,11 @@ import {
   QrCode,
   RefreshCw,
   Trash2,
-  X,
 } from 'lucide-react';
 import { PrinterStatus } from '../services/blePrinter';
 import { isAllowedApiUrl } from '../services/syncEngine';
 import { compressImageFile } from '../utils/imageCompress';
+import { Modal } from './Modal';
 
 interface SettingsModalProps {
   isOpen: boolean;
@@ -22,6 +22,8 @@ interface SettingsModalProps {
   onSyncMenu: () => void;
   isSyncingMenu: boolean;
   productCount: number;
+  lastSyncError?: string;
+  menuWarnings?: string[];
   printerStatus: PrinterStatus;
   printerName: string;
   printerError: string;
@@ -46,6 +48,8 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   onSyncMenu,
   isSyncingMenu,
   productCount,
+  lastSyncError,
+  menuWarnings = [],
   printerStatus,
   printerName,
   printerError,
@@ -69,17 +73,6 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
     setUrlError('');
   }, [apiUrl, isOpen]);
 
-  useEffect(() => {
-    if (!isOpen) return;
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose();
-    };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [isOpen, onClose]);
-
-  if (!isOpen) return null;
-
   const isConnected = printerStatus === 'connected';
 
   const handleQrisUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -96,35 +89,8 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   };
 
   return (
-    <div
-      className="fixed inset-0 z-50 bg-[#141A19]/35 backdrop-blur-[2px] flex items-center justify-center p-4"
-      onClick={onClose}
-    >
-      <div
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby="settings-title"
-        className="w-full max-w-md max-h-[90vh] bg-white rounded-2xl border border-[rgba(17,24,23,0.08)] shadow-xl flex flex-col overflow-hidden"
-        onClick={(e) => e.stopPropagation()}
-      >
-        <div className="h-14 px-5 border-b border-[rgba(17,24,23,0.08)] flex items-center justify-between shrink-0">
-          <h2
-            id="settings-title"
-            className="text-[15px] font-semibold tracking-[-0.01em] text-[#141A19]"
-          >
-            Pengaturan
-          </h2>
-          <button
-            type="button"
-            onClick={onClose}
-            className="tactile w-8 h-8 rounded-lg flex items-center justify-center text-[#525E5C] hover:bg-[#ECECE7]"
-            aria-label="Tutup"
-          >
-            <X strokeWidth={1.6} className="w-4 h-4" />
-          </button>
-        </div>
-
-        <div className="scroll-pane p-5 space-y-6">
+    <Modal isOpen={isOpen} onClose={onClose} title="Pengaturan" maxWidth="md">
+      <div className="scroll-pane p-5 space-y-6">
           {/* Printer BLE Section */}
           <section className="space-y-3">
             <div className="flex items-center justify-between">
@@ -244,6 +210,21 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
               <h3 className="text-[13px] font-medium text-[#141A19]">Google Apps Script</h3>
               <span className="font-mono num text-[12px] text-[#889390]">{productCount} produk</span>
             </div>
+            {lastSyncError && (
+              <div className="text-[12px] text-[#B42318] bg-[#FDF2F2] border border-[#B42318]/15 rounded-lg px-3 py-2">
+                Sync terakhir gagal: {lastSyncError}
+              </div>
+            )}
+            {menuWarnings.length > 0 && (
+              <div className="text-[12px] text-[#A86424] bg-[#FDF6EC] border border-[#A86424]/20 rounded-lg px-3 py-2 space-y-0.5">
+                <div className="font-medium">Peringatan SKU di Sheet:</div>
+                {menuWarnings.slice(0, 5).map((w, idx) => (
+                  <div key={idx} className="font-mono text-[11px]">
+                    • {w}
+                  </div>
+                ))}
+              </div>
+            )}
             <input
               type="url"
               name="apiUrl"
@@ -319,7 +300,6 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
             </div>
           </section>
         </div>
-      </div>
-    </div>
+    </Modal>
   );
 };

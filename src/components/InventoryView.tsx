@@ -1,6 +1,7 @@
 import React, { useMemo, useState } from 'react';
 import { RefreshCw } from 'lucide-react';
 import { getCategoryMeta } from '../constants';
+import { isLowStock, isOutOfStock, matchesTokens } from '../domain/orders';
 import { Product } from '../types';
 
 export interface StockProductEntry {
@@ -28,33 +29,24 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
   const [filter, setFilter] = useState<StockFilter>('ALL');
 
   const lowCount = useMemo(
-    () =>
-      entries.filter(
-        (e) => e.product.trackInventory && e.remainingStock > 0 && e.remainingStock <= 5
-      ).length,
+    () => entries.filter((e) => isLowStock(e.remainingStock, e.product.trackInventory)).length,
     [entries]
   );
   const emptyCount = useMemo(
-    () => entries.filter((e) => e.product.trackInventory && e.remainingStock <= 0).length,
+    () => entries.filter((e) => isOutOfStock(e.remainingStock, e.product.trackInventory)).length,
     [entries]
   );
 
   const filtered = useMemo(() => {
-    const tokens = searchQuery.trim().toLowerCase().split(/\s+/).filter(Boolean);
     return entries
       .filter((e) => {
-        if (
-          filter === 'LOW' &&
-          !(e.product.trackInventory && e.remainingStock > 0 && e.remainingStock <= 5)
-        ) {
+        if (filter === 'LOW' && !isLowStock(e.remainingStock, e.product.trackInventory)) {
           return false;
         }
-        if (filter === 'EMPTY' && !(e.product.trackInventory && e.remainingStock <= 0)) {
+        if (filter === 'EMPTY' && !isOutOfStock(e.remainingStock, e.product.trackInventory)) {
           return false;
         }
-        if (tokens.length === 0) return true;
-        const hay = `${e.product.sku} ${e.product.name} ${e.product.category}`.toLowerCase();
-        return tokens.every((t) => hay.includes(t));
+        return matchesTokens(`${e.product.sku} ${e.product.name} ${e.product.category}`, searchQuery);
       })
       .sort(
         (a, b) =>
@@ -141,12 +133,11 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
         <div className="bg-white rounded-xl border border-[rgba(17,24,23,0.08)] divide-y divide-[rgba(17,24,23,0.06)] overflow-hidden">
           {filtered.map(({ product, baseStock, soldQty, remainingStock }) => {
             const cat = getCategoryMeta(product.category);
-            const stockColor =
-              remainingStock <= 0
-                ? '#B42318'
-                : remainingStock <= 5
-                  ? '#A86424'
-                  : '#141A19';
+            const stockColor = isOutOfStock(remainingStock, product.trackInventory)
+              ? '#B42318'
+              : isLowStock(remainingStock, product.trackInventory)
+                ? '#A86424'
+                : '#141A19';
 
             return (
               <div

@@ -1,58 +1,72 @@
 import React, { useMemo, useState } from 'react';
-import { ExternalLink, Eye, Printer, RefreshCw, RotateCcw } from 'lucide-react';
+import { ExternalLink, Eye, Printer, RefreshCw, RotateCcw, Trash2 } from 'lucide-react';
+import {
+  getRefundInfo,
+  isRefundOrder,
+  matchesTokens,
+  RefundSummaryEntry,
+  skuKey,
+} from '../domain/orders';
 import { SalesHistoryItem } from '../types';
 import { formatDisplayDateTime, formatRupiah } from '../utils/format';
-import {
-  computeRefundSummary,
-  getRefundTargetKey,
-  isRefundOrder,
-} from './RefundModal';
 
 interface OrdersViewProps {
   history: SalesHistoryItem[];
+  refundSummary: Map<string, RefundSummaryEntry>;
   productNameBySku: Map<string, string>;
   searchQuery: string;
   isLoadingOrders: boolean;
   isPrinterConnected: boolean;
+  ordersDays: number;
+  ordersHasMore: boolean;
   onRefreshOrders: () => void;
+  onLoadMoreOrders: () => void;
   onReprint: (order: SalesHistoryItem) => void;
   onRequestRefund: (order: SalesHistoryItem) => void;
+  onRetryOrder: (orderId: string) => void;
+  onRetryOrderWithoutPhoto: (orderId: string) => void;
+  onDiscardQueuedOrder: (orderId: string) => void;
   onConnectPrinter: () => void;
   onViewPhoto: (url: string) => void;
 }
 
 type PaymentFilter = 'ALL' | 'Tunai' | 'QRIS' | 'Retur';
+const PAGE_SIZE = 40;
 
 export const OrdersView: React.FC<OrdersViewProps> = ({
   history,
+  refundSummary,
   productNameBySku,
   searchQuery,
   isLoadingOrders,
   isPrinterConnected,
+  ordersDays,
+  ordersHasMore,
   onRefreshOrders,
+  onLoadMoreOrders,
   onReprint,
   onRequestRefund,
+  onRetryOrder,
+  onRetryOrderWithoutPhoto,
+  onDiscardQueuedOrder,
   onConnectPrinter,
   onViewPhoto,
 }) => {
   const [paymentFilter, setPaymentFilter] = useState<PaymentFilter>('ALL');
+  const [visibleLimit, setVisibleLimit] = useState(PAGE_SIZE);
 
   const resolveName = (sku: string, fallback: string) => {
-    const key = sku.trim().toUpperCase();
+    const key = skuKey(sku);
     return (key && productNameBySku.get(key)) || fallback;
   };
 
-  const refundSummary = useMemo(() => computeRefundSummary(history), [history]);
-
   const filteredOrders = useMemo(() => {
-    const tokens = searchQuery.trim().toLowerCase().split(/\s+/).filter(Boolean);
     return history.filter((order) => {
       if (paymentFilter === 'Retur') {
         if (!isRefundOrder(order)) return false;
       } else if (paymentFilter !== 'ALL' && order.payment_method !== paymentFilter) {
         return false;
       }
-      if (tokens.length === 0) return true;
       const hay = [
         order.ref_order || '',
         order.receipt_no || '',
@@ -60,12 +74,15 @@ export const OrdersView: React.FC<OrdersViewProps> = ({
         order.status || '',
         order.timestamp,
         ...order.items.map((i) => `${i.sku} ${resolveName(i.sku, i.name)} ${i.name}`),
-      ]
-        .join(' ')
-        .toLowerCase();
-      return tokens.every((t) => hay.includes(t));
+      ].join(' ');
+      return matchesTokens(hay, searchQuery);
     });
   }, [history, searchQuery, paymentFilter, productNameBySku]);
+
+  const visibleOrders = useMemo(
+    () => filteredOrders.slice(0, visibleLimit),
+    [filteredOrders, visibleLimit]
+  );
 
   const totalRevenue = useMemo(
     () => filteredOrders.reduce((sum, h) => sum + h.net_total, 0),
@@ -113,7 +130,10 @@ export const OrdersView: React.FC<OrdersViewProps> = ({
               <button
                 key={key}
                 type="button"
-                onClick={() => setPaymentFilter(key)}
+                onClick={() => {
+                  setPaymentFilter(key);
+                  setVisibleLimit(PAGE_SIZE);
+                }}
                 className={`tactile h-8 px-3 rounded-lg text-[13px] font-medium border ${
                   active
                     ? 'bg-[#0A3D4A] text-white border-[#0A3D4A]'
@@ -137,7 +157,7 @@ export const OrdersView: React.FC<OrdersViewProps> = ({
             className={`w-3.5 h-3.5 text-[#525E5C] ${isLoadingOrders ? 'animate-spin' : ''}`}
             aria-hidden="true"
           />
-          <span>{isLoadingOrders ? 'Memuat…' : 'Muat dari Sheet'}</span>
+          <span>{isLoadingOrders ? 'Memuat…' : `Muat (${ordersDays > 0 ? `${ordersDays} hari` : 'Semua'})`}</span>
         </button>
       </div>
 
@@ -147,26 +167,30 @@ export const OrdersView: React.FC<OrdersViewProps> = ({
         </div>
       ) : (
         <div className="flex flex-col gap-3">
-          {filteredOrders.map((order) => {
+          {visibleOrders.map((order) => {
             const localPhoto =
               order.photo_base64 && order.photo_base64.startsWith('data:image/')
                 ? order.photo_base64
                 : '';
             const drivePhotoUrl =
               order.photo_url && order.photo_url.startsWith('https://') ? order.photo_url : '';
-            const statusDot = order.is_local_pending ? '#A86424' : '#1B6B52';
-            const statusLabel = order.is_local_pending
-              ? 'Antre'
-              : order.status || 'Lunas';
-            const isRefund = isRefundOrder(order);
-            const targetKey =
-              (order.ref_order && getRefundTargetKey(order.ref_order)) ||
-              getRefundTargetKey(order.receipt_no);
-            const summary = !isRefund && targetKey ? refundSummary.get(targetKey) : undefined;
-            const refundedAmount = summary?.refundedAmount || 0;
-            const remainingTotal = Math.max(0, order.net_total - refundedAmount);
-            const isFullyRefunded = !isRefund && order.net_total > 0 && remainingTotal <= 0;
-            const isPartiallyRefunded = !isRefund && refundedAmount > 0 && remainingTotal > 0;
+            const statusDot = order.is_permanent_error
+              ? '#DC2626'
+              : order.is_local_pending
+                ? '#A86424'
+                : '#1B6B52';
+            const statusLabel = order.is_permanent_error
+              ? 'Gagal sync'
+              : order.is_local_pending
+                ? 'Antre'
+                : order.status || 'Lunas';
+
+            const {
+              isRefund,
+              remainingTotal,
+              isFullyRefunded,
+              isPartiallyRefunded,
+            } = getRefundInfo(order, refundSummary);
 
             return (
               <div
@@ -228,6 +252,43 @@ export const OrdersView: React.FC<OrdersViewProps> = ({
                   </div>
                 </div>
 
+                {/* Sync Error Banner & Recovery Actions (L6) */}
+                {order.is_local_pending && order.last_error && (
+                  <div className="text-[12px] text-[#B42318] bg-[#FDF2F2] border border-[#B42318]/15 rounded-lg px-3 py-2 flex flex-col gap-2">
+                    <div>Gagal kirim: {order.last_error}</div>
+                    <div className="flex items-center gap-2 flex-wrap">
+                      <button
+                        type="button"
+                        onClick={() => onRetryOrder(order.order_id)}
+                        className="keycap h-7 px-2.5 rounded-md bg-white border border-[#B42318]/25 text-[#B42318] text-[11px] font-medium"
+                      >
+                        Coba lagi
+                      </button>
+                      {localPhoto && (
+                        <button
+                          type="button"
+                          onClick={() => onRetryOrderWithoutPhoto(order.order_id)}
+                          className="keycap h-7 px-2.5 rounded-md bg-white border border-[rgba(17,24,23,0.12)] text-[#141A19] text-[11px] font-medium"
+                        >
+                          Kirim tanpa foto
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        onClick={() => {
+                          if (window.confirm('Buang antrean pesanan ini dari perangkat?')) {
+                            onDiscardQueuedOrder(order.order_id);
+                          }
+                        }}
+                        className="keycap h-7 px-2.5 rounded-md bg-white border border-[rgba(17,24,23,0.12)] text-[#525E5C] text-[11px] font-medium inline-flex items-center gap-1"
+                      >
+                        <Trash2 strokeWidth={1.6} className="w-3 h-3" />
+                        <span>Buang</span>
+                      </button>
+                    </div>
+                  </div>
+                )}
+
                 {order.items.length > 0 && (
                   <div className="text-[13px] text-[#525E5C] border-t border-[rgba(17,24,23,0.06)] pt-2.5 space-y-1">
                     {order.items.map((item, idx) => (
@@ -253,19 +314,19 @@ export const OrdersView: React.FC<OrdersViewProps> = ({
                   </div>
                 )}
 
-                  <div className="flex items-center justify-end gap-2 pt-1">
-                    {!isRefund && remainingTotal > 0 && (
-                      <button
-                        type="button"
-                        onClick={() => onRequestRefund(order)}
-                        className="keycap h-8 px-3 rounded-lg border border-[#B42318]/20 bg-white text-[#B42318] text-[12px] font-medium flex items-center gap-1.5"
-                      >
-                        <RotateCcw strokeWidth={1.6} className="w-3.5 h-3.5" aria-hidden="true" />
-                        <span>Retur</span>
-                      </button>
-                    )}
+                <div className="flex items-center justify-end gap-2 pt-1">
+                  {!isRefund && remainingTotal > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => onRequestRefund(order)}
+                      className="keycap h-8 px-3 rounded-lg border border-[#B42318]/20 bg-white text-[#B42318] text-[12px] font-medium flex items-center gap-1.5"
+                    >
+                      <RotateCcw strokeWidth={1.6} className="w-3.5 h-3.5" aria-hidden="true" />
+                      <span>Retur</span>
+                    </button>
+                  )}
 
-                    {localPhoto ? (
+                  {localPhoto ? (
                     <button
                       type="button"
                       onClick={() => onViewPhoto(localPhoto)}
@@ -306,6 +367,27 @@ export const OrdersView: React.FC<OrdersViewProps> = ({
               </div>
             );
           })}
+
+          {filteredOrders.length > visibleLimit && (
+            <button
+              type="button"
+              onClick={() => setVisibleLimit((prev) => prev + PAGE_SIZE)}
+              className="keycap w-full h-10 rounded-xl border border-[rgba(17,24,23,0.1)] bg-white text-[#141A19] text-[13px] font-medium"
+            >
+              Tampilkan lebih banyak ({filteredOrders.length - visibleLimit} tersisa)
+            </button>
+          )}
+
+          {ordersHasMore && (
+            <button
+              type="button"
+              disabled={isLoadingOrders}
+              onClick={onLoadMoreOrders}
+              className="keycap w-full h-10 rounded-xl border border-[rgba(17,24,23,0.1)] bg-white text-[#0A3D4A] text-[13px] font-medium"
+            >
+              {isLoadingOrders ? 'Memuat dari Sheet…' : 'Muat pesanan lebih lama dari Sheet'}
+            </button>
+          )}
         </div>
       )}
     </main>

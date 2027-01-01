@@ -6,9 +6,10 @@ export function formatNumber(value: number): string {
   return Math.round(Number(value) || 0).toLocaleString('id-ID');
 }
 
+const pad2 = (n: number) => String(n).padStart(2, '0');
+
 export function formatTimestampNow(date = new Date()): string {
-  const pad = (n: number) => String(n).padStart(2, '0');
-  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())} ${pad(date.getHours())}:${pad(date.getMinutes())}:${pad(date.getSeconds())}`;
+  return `${date.getFullYear()}-${pad2(date.getMonth() + 1)}-${pad2(date.getDate())} ${pad2(date.getHours())}:${pad2(date.getMinutes())}:${pad2(date.getSeconds())}`;
 }
 
 export function formatDisplayDateTime(timestamp: string): string {
@@ -37,21 +38,35 @@ function getDeviceTag(): string {
 }
 
 export function generateOrderId(date = new Date()): string {
-  const pad = (n: number) => String(n).padStart(2, '0');
   const rand = Math.random().toString(36).slice(2, 6).toUpperCase();
-  return `ORD-${date.getFullYear()}${pad(date.getMonth() + 1)}${pad(date.getDate())}-${pad(date.getHours())}${pad(date.getMinutes())}${pad(date.getSeconds())}-${rand}`;
+  return `ORD-${date.getFullYear()}${pad2(date.getMonth() + 1)}${pad2(date.getDate())}-${pad2(date.getHours())}${pad2(date.getMinutes())}${pad2(date.getSeconds())}-${rand}`;
+}
+
+function pruneOldSeqKeys(activeKey: string): void {
+  try {
+    const stale: string[] = [];
+    for (let i = 0; i < localStorage.length; i++) {
+      const k = localStorage.key(i);
+      if (k && k.startsWith('PLASTIKAA_SEQ_') && k !== activeKey) {
+        stale.push(k);
+      }
+    }
+    for (const k of stale) localStorage.removeItem(k);
+  } catch {
+    // ignore storage errors
+  }
 }
 
 export function generateReceiptNo(date = new Date()): string {
-  const pad = (n: number) => String(n).padStart(2, '0');
-  const stamp = `${date.getFullYear()}${pad(date.getMonth() + 1)}${pad(date.getDate())}`;
+  const stamp = `${date.getFullYear()}${pad2(date.getMonth() + 1)}${pad2(date.getDate())}`;
   const key = `PLASTIKAA_SEQ_${stamp}`;
   let seq = 1;
   try {
     seq = Number(localStorage.getItem(key) || '0') + 1;
     localStorage.setItem(key, String(seq));
+    pruneOldSeqKeys(key);
   } catch {
-    seq = Math.floor(Date.now() % 10000);
+    seq = Math.floor(Math.random() * 9000) + 1000;
   }
   return `PLT-${stamp}-${String(seq).padStart(4, '0')}-${getDeviceTag()}`;
 }

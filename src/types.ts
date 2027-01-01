@@ -9,6 +9,7 @@ export interface Product {
   trackInventory: boolean;
   category: string;
   unit: string;
+  serverSold?: number;
 }
 
 export interface IndexedProduct extends Product {
@@ -38,6 +39,9 @@ export interface QueuedOrder {
   items: OrderItem[];
   photo_base64: string;
   photo_mime: string;
+  last_error?: string;
+  attempts?: number;
+  is_permanent_error?: boolean;
 }
 
 export interface SalesHistoryItem {
@@ -55,5 +59,7 @@ export interface SalesHistoryItem {
   photo_url?: string;
   photo_base64?: string;
   is_local_pending?: boolean;
+  last_error?: string;
+  is_permanent_error?: boolean;
   source?: 'sheet' | 'local';
 }

@@ -6,17 +6,24 @@
  * Update deployment: Deploy -> Manage deployments -> Edit (ikon pensil) -> Version: New version -> Deploy
  * (URL /exec tetap sama.)
  *
+ * Catatan zona waktu:
+ * Pastikan appsscript.json memakai "timeZone": "Asia/Makassar" (sesuai lokasi toko).
+ *
  * Catatan stok:
- * Kolom D (Jumlah Stok) di plastikaa-daftar_produk sepenuhnya dikelola manual (stok awal + restock manual).
- * Aplikasi POS menghitung sisa stok otomatis berdasarkan referensi SKU:
- *   Sisa Stok = Jumlah Stok (Sheet) - Total Terjual (semua pesanan di plastikaa-daftar_pesanan)
+ * Kolom D (Jumlah Stok) di plastikaa-daftar_produk sepenuhnya dikelola manual.
+ * Server menghitung `sold` dan `remaining` per SKU dari seluruh plastikaa-daftar_pesanan
+ * sehingga sisa stok tetap akurat di iPad meskipun daftar pesanan hanya memuat N hari terakhir.
  */
 
 const PRODUK_SHEET_ID = '1eUy2VNXD9MWZ11B-hUIH-dLLt91j7e-jQFVFsEKR8C4';
+const PRODUK_SHEET_NAME = 'Daftar Produk';
 const PESANAN_SHEET_ID = '1g0oDYwxfY05KShL2G1SWUjhES2qYa7IUUOx_doDFi0g';
+const PESANAN_SHEET_NAME = 'Sheet1';
 const MAIN_FOLDER_ID = '1foMG0VsshpLGJqyj7HMR-HfHtWWJfgW5';
 const PROOF_FOLDER_NAME = 'Bukti QRIS';
 const MAX_PHOTO_BYTES = 2 * 1024 * 1024; // 2 MB cap
+const DEDUPE_TAIL_ROWS = 500;
+const LAST_SEQ_PROP = 'LAST_REF_SEQ';
 
 function safeCell_(val) {
   const str = String(val == null ? '' : val);
@@ -26,22 +33,38 @@ function safeCell_(val) {
   return str;
 }
 
+function getProdukSheet_() {
+  const ss = SpreadsheetApp.openById(PRODUK_SHEET_ID);
+  return ss.getSheetByName(PRODUK_SHEET_NAME) || ss.getSheets()[0];
+}
+
+function getPesananSheet_() {
+  const ss = SpreadsheetApp.openById(PESANAN_SHEET_ID);
+  return ss.getSheetByName(PESANAN_SHEET_NAME) || ss.getSheets()[0];
+}
+
 function doGet(e) {
   try {
     const action = (e && e.parameter && e.parameter.action) || 'getProducts';
     if (action === 'getOrders') {
-      const orders = readOrders_();
+      const rawDays = e && e.parameter && e.parameter.days;
+      const days = rawDays !== undefined && rawDays !== '' ? Math.max(0, Math.round(Number(rawDays))) : 30;
+      const result = readOrders_(isNaN(days) ? 30 : days);
       return jsonResponse_({
         status: 'ok',
-        count: orders.length,
-        orders: orders,
+        count: result.orders.length,
+        orders: result.orders,
+        days: isNaN(days) ? 30 : days,
+        hasMore: result.hasMore,
       });
     }
-    const products = readProducts_();
+    const result = readProducts_();
     return jsonResponse_({
       status: 'ok',
-      count: products.length,
-      products: products,
+      count: result.products.length,
+      products: result.products,
+      warnings: result.warnings,
+      stockServerComputed: true,
     });
   } catch (err) {
     return jsonResponse_({
@@ -67,18 +90,24 @@ function doPost(e) {
     const receiptNo = String(payload.receipt_no || orderId).trim();
     const cache = CacheService.getScriptCache();
 
+    // Primary dedupe by unique order_id (safe even if iPad localStorage was cleared)
+    if (orderId && cache.get('OID_' + orderId)) {
+      return jsonResponse_({ status: 'ok', duplicate: true, order_id: orderId, receipt_no: receiptNo });
+    }
     if (receiptNo && cache.get('RCP_' + receiptNo)) {
-      return jsonResponse_({ status: 'ok', duplicate: true, receipt_no: receiptNo });
+      return jsonResponse_({ status: 'ok', duplicate: true, order_id: orderId, receipt_no: receiptNo });
     }
 
-    const ss = SpreadsheetApp.openById(PESANAN_SHEET_ID);
-    const sheet = ss.getSheets()[0];
+    const sheet = getPesananSheet_();
     ensureOrderHeaders_(sheet);
 
-    // Deduplicate against Column D (Nomor Struk)
-    if (receiptNo && hasReceiptNo_(sheet, receiptNo)) {
+    if (orderId && hasValueInTailCol_(sheet, 11, orderId, DEDUPE_TAIL_ROWS)) {
+      cache.put('OID_' + orderId, '1', 21600);
+      return jsonResponse_({ status: 'ok', duplicate: true, order_id: orderId, receipt_no: receiptNo });
+    }
+    if (!orderId && receiptNo && hasValueInTailCol_(sheet, 4, receiptNo, DEDUPE_TAIL_ROWS)) {
       cache.put('RCP_' + receiptNo, '1', 21600);
-      return jsonResponse_({ status: 'ok', duplicate: true, receipt_no: receiptNo });
+      return jsonResponse_({ status: 'ok', duplicate: true, order_id: orderId, receipt_no: receiptNo });
     }
 
     const items = Array.isArray(payload.items) ? payload.items : [];
@@ -95,7 +124,9 @@ function doPost(e) {
     const detailLines = items
       .map(function (item) {
         const sku = item.sku ? '[' + item.sku + '] ' : '';
-        return item.qty + 'x ' + sku + item.name;
+        const unitPrice = Math.round(Number(item.unit_price || 0));
+        const priceSuffix = unitPrice > 0 ? ' @' + unitPrice : '';
+        return item.qty + 'x ' + sku + item.name + priceSuffix;
       })
       .join('\n');
 
@@ -134,11 +165,11 @@ function doPost(e) {
         'Lunas',                  // H: Status
         0,                        // I: Diskon
         '',                       // J: Bukti QRIS
+        safeCell_(orderId),       // K: Order ID (dedupe unik)
       ]);
 
-      if (receiptNo) {
-        cache.put('RCP_' + receiptNo, '1', 21600);
-      }
+      if (orderId) cache.put('OID_' + orderId, '1', 21600);
+      if (receiptNo) cache.put('RCP_' + receiptNo, '1', 21600);
 
       return jsonResponse_({
         status: 'ok',
@@ -176,11 +207,11 @@ function doPost(e) {
       'Lunas',                  // H: Status
       discountTotal,            // I: Diskon
       photoUrl,                 // J: Bukti QRIS
+      safeCell_(orderId),       // K: Order ID (dedupe unik)
     ]);
 
-    if (receiptNo) {
-      cache.put('RCP_' + receiptNo, '1', 21600);
-    }
+    if (orderId) cache.put('OID_' + orderId, '1', 21600);
+    if (receiptNo) cache.put('RCP_' + receiptNo, '1', 21600);
 
     return jsonResponse_({
       status: 'ok',
@@ -190,48 +221,137 @@ function doPost(e) {
       photo_url: photoUrl,
     });
   } catch (err) {
+    const msg = String(err && err.message ? err.message : err);
+    const retryable = /lock|timeout|too many times|service|temporarily|try again/i.test(msg);
     return jsonResponse_({
       status: 'error',
-      message: String(err && err.message ? err.message : err),
+      message: msg,
+      retryable: retryable,
     });
   } finally {
-    lock.releaseLock();
+    try {
+      lock.releaseLock();
+    } catch (e) {
+      // ignore if lock not acquired
+    }
   }
 }
 
+function findHeaderIndex_(headers, patterns, fallback) {
+  for (let i = 0; i < headers.length; i++) {
+    const h = String(headers[i] || '').trim().toLowerCase();
+    if (!h) continue;
+    for (let p = 0; p < patterns.length; p++) {
+      if (h.indexOf(patterns[p]) !== -1) return i;
+    }
+  }
+  return fallback;
+}
+
+function computeServerSoldBySku_() {
+  const sheet = getPesananSheet_();
+  const lastRow = sheet.getLastRow();
+  const sold = {};
+  if (lastRow < 2) return sold;
+
+  // Read cols A..F in one pass (A: ref, E: detail, F: total)
+  const values = sheet.getRange(2, 1, lastRow - 1, 6).getValues();
+  let currentSign = 1;
+
+  for (let i = 0; i < values.length; i++) {
+    const row = values[i];
+    const refOrder = String(row[0] == null ? '' : row[0]).trim();
+    const detailCell = String(row[4] == null ? '' : row[4]).trim();
+    if (refOrder) {
+      const netTotal = parseSheetNumber_(row[5]);
+      currentSign = netTotal < 0 || /^PENGEMBALIAN DANA/i.test(refOrder) ? -1 : 1;
+    }
+    if (!detailCell) continue;
+    const subLines = detailCell.split(/\r?\n/);
+    for (let j = 0; j < subLines.length; j++) {
+      const parsed = parseOrderDetailLine_(subLines[j]);
+      if (!parsed || !parsed.sku) continue;
+      const key = parsed.sku.trim().toUpperCase();
+      sold[key] = (sold[key] || 0) + currentSign * parsed.qty;
+    }
+  }
+
+  const keys = Object.keys(sold);
+  for (let k = 0; k < keys.length; k++) {
+    if (sold[keys[k]] < 0) sold[keys[k]] = 0;
+  }
+  return sold;
+}
+
 function readProducts_() {
-  const ss = SpreadsheetApp.openById(PRODUK_SHEET_ID);
-  const sheet = ss.getSheets()[0];
+  const sheet = getProdukSheet_();
   const values = sheet.getDataRange().getValues();
+  if (values.length < 2) return { products: [], warnings: [] };
+
+  const headers = values[0];
+  const colName = findHeaderIndex_(headers, ['nama'], 0);
+  const colTrack = findHeaderIndex_(headers, ['lacak', 'track'], 2);
+  const colStock = findHeaderIndex_(headers, ['stok', 'stock'], 3);
+  const colPrice = findHeaderIndex_(headers, ['harga', 'price'], 4);
+  const colSku = findHeaderIndex_(headers, ['sku', 'referensi', 'ref'], 6);
+  const colDesc = findHeaderIndex_(headers, ['deskripsi', 'desc', 'keterangan'], 7);
+
+  const skuCounts = {};
+  const warnings = [];
+  for (let i = 1; i < values.length; i++) {
+    const rawName = String(values[i][colName] || '').trim();
+    const price = Math.round(Number(values[i][colPrice] || 0));
+    if (!rawName || price <= 0) continue;
+    const skuKey = String(values[i][colSku] || '').trim().toUpperCase();
+    if (!skuKey) {
+      warnings.push('Baris ' + (i + 1) + ' (' + rawName + '): SKU kosong');
+    } else {
+      skuCounts[skuKey] = (skuCounts[skuKey] || 0) + 1;
+    }
+  }
+
+  const dupKeys = Object.keys(skuCounts).filter(function (k) { return skuCounts[k] > 1; });
+  for (let d = 0; d < dupKeys.length; d++) {
+    warnings.push('SKU duplikat: ' + dupKeys[d] + ' (' + skuCounts[dupKeys[d]] + 'x)');
+  }
+
+  const soldBySku = computeServerSoldBySku_();
   const products = [];
 
   for (let i = 1; i < values.length; i++) {
     const row = values[i];
-    const name = String(row[0] || '').trim().replace(/\s+/g, ' ');
-    const trackRaw = row[2];
+    const name = String(row[colName] || '').trim().replace(/\s+/g, ' ');
+    const trackRaw = row[colTrack];
     const trackInventory =
       trackRaw === true || String(trackRaw || 'TRUE').trim().toUpperCase() !== 'FALSE';
-    const stock = Math.max(0, Math.round(Number(row[3] || 0)));
-    const price = Math.round(Number(row[4] || 0));
-    const sku = String(row[6] || '').trim();
-    const desc = String(row[7] || '').trim();
+    const stock = Math.max(0, Math.round(Number(row[colStock] || 0)));
+    const price = Math.round(Number(row[colPrice] || 0));
+    const sku = String(row[colSku] || '').trim();
+    const desc = String(row[colDesc] || '').trim();
     if (!name || price <= 0) continue;
+
+    const skuUpper = sku.toUpperCase();
+    const id = skuUpper && skuCounts[skuUpper] === 1 ? skuUpper : 'row-' + (i + 1);
+    const sold = skuUpper ? soldBySku[skuUpper] || 0 : 0;
+    const remaining = trackInventory ? Math.max(0, stock - sold) : stock;
 
     const catMatch = desc.match(/Kategori:\s*([^|]+)/i);
     const unitMatch = desc.match(/Satuan:\s*([^|]+)/i);
 
     products.push({
-      id: 'row-' + (i + 1),
+      id: id,
       sku: sku,
       name: name,
       price: price,
       stock: isNaN(stock) ? 0 : stock,
+      sold: sold,
+      remaining: isNaN(remaining) ? 0 : remaining,
       trackInventory: trackInventory,
       category: catMatch ? catMatch[1].trim() : 'Lainnya',
       unit: unitMatch ? unitMatch[1].trim() : 'Pack',
     });
   }
-  return products;
+  return { products: products, warnings: warnings.slice(0, 20) };
 }
 
 function parseSheetNumber_(val) {
@@ -276,6 +396,13 @@ function parseOrderDetailLine_(line) {
     text = qtyMatch[2].trim();
   }
 
+  let unitPrice = 0;
+  const priceMatch = text.match(/\s+@(\d+)$/);
+  if (priceMatch) {
+    unitPrice = Math.max(0, parseInt(priceMatch[1], 10));
+    text = text.slice(0, text.length - priceMatch[0].length).trim();
+  }
+
   let sku = '';
   const skuMatch = text.match(/^\[([^\]]+)\]\s*(.+)$/);
   if (skuMatch) {
@@ -288,18 +415,32 @@ function parseOrderDetailLine_(line) {
     sku: sku,
     name: text,
     qty: qty,
-    unit_price: 0,
+    unit_price: unitPrice,
   };
 }
 
-function readOrders_() {
-  const ss = SpreadsheetApp.openById(PESANAN_SHEET_ID);
-  const sheet = ss.getSheets()[0];
-  const values = sheet.getDataRange().getValues();
+function readOrders_(days) {
+  const sheet = getPesananSheet_();
+  const lastRow = sheet.getLastRow();
+  if (lastRow < 2) return { orders: [], hasMore: false };
+
+  let startRow = 2;
+  if (days > 0 && lastRow > 500) {
+    const tailCount = Math.min(lastRow - 1, Math.max(600, days * 80));
+    startRow = lastRow - tailCount + 1;
+    // Walk back slightly if starting mid-legacy multi-row order
+    while (startRow > 2) {
+      const refVal = String(sheet.getRange(startRow, 1).getValue() || '').trim();
+      if (refVal) break;
+      startRow -= 1;
+    }
+  }
+
+  const values = sheet.getRange(startRow, 1, lastRow - startRow + 1, 11).getValues();
   const orders = [];
   let current = null;
 
-  for (let i = 1; i < values.length; i++) {
+  for (let i = 0; i < values.length; i++) {
     const row = values[i];
     const refOrder = String(row[0] == null ? '' : row[0]).trim();
     const detailCell = String(row[4] == null ? '' : row[4]).trim();
@@ -319,6 +460,7 @@ function readOrders_() {
       const statusText = String(row[7] || 'Lunas').trim() || 'Lunas';
       const discountTotal = Math.max(0, parseSheetNumber_(row[8]));
       const photoUrl = String(row[9] == null ? '' : row[9]).trim();
+      const storedOrderId = String(row[10] == null ? '' : row[10]).trim().replace(/^'/, '');
 
       const items = [];
       if (detailCell) {
@@ -330,7 +472,7 @@ function readOrders_() {
       }
 
       current = {
-        order_id: 'sheet-' + (i + 1) + '-' + receiptNo,
+        order_id: storedOrderId || 'sheet-' + (startRow + i) + '-' + receiptNo,
         ref_order: refOrder,
         receipt_no: receiptNo,
         timestamp: timestamp,
@@ -360,16 +502,32 @@ function readOrders_() {
 
   if (current) orders.push(current);
 
-  orders.sort(function (a, b) {
+  let filteredOrders = orders;
+  let filteredOut = false;
+  if (days > 0) {
+    const cutoffDate = new Date(Date.now() - days * 24 * 60 * 60 * 1000);
+    const cutoffStr = Utilities.formatDate(cutoffDate, Session.getScriptTimeZone(), 'yyyy-MM-dd');
+    filteredOrders = orders.filter(function (o) {
+      const datePart = String(o.timestamp || '').slice(0, 10);
+      if (!datePart) return true;
+      return datePart >= cutoffStr;
+    });
+    filteredOut = filteredOrders.length < orders.length;
+  }
+
+  filteredOrders.sort(function (a, b) {
     return String(b.timestamp || '').localeCompare(String(a.timestamp || ''));
   });
-  return orders;
+  return {
+    orders: filteredOrders,
+    hasMore: startRow > 2 || filteredOut,
+  };
 }
 
 function ensureOrderHeaders_(sheet) {
-  const headers = sheet.getRange(1, 1, 1, 10).getValues()[0];
+  const headers = sheet.getRange(1, 1, 1, 11).getValues()[0];
   if (!headers[0]) {
-    sheet.getRange(1, 1, 1, 10).setValues([[
+    sheet.getRange(1, 1, 1, 11).setValues([[
       'Nomor Ref. Order',
       'Tanggal',
       'POS',
@@ -380,19 +538,22 @@ function ensureOrderHeaders_(sheet) {
       'Status',
       'Diskon',
       'Bukti QRIS',
+      'Order ID',
     ]]);
     return;
   }
   if (!headers[8]) sheet.getRange(1, 9).setValue('Diskon');
   if (!headers[9]) sheet.getRange(1, 10).setValue('Bukti QRIS');
+  if (!headers[10]) sheet.getRange(1, 11).setValue('Order ID');
 }
 
-function hasReceiptNo_(sheet, receiptNo) {
+function hasValueInTailCol_(sheet, colIndex1Based, target, tailRows) {
   const lastRow = sheet.getLastRow();
-  if (lastRow < 2) return false;
-  const colD = sheet.getRange(2, 4, lastRow - 1, 1).getValues();
-  for (let i = 0; i < colD.length; i++) {
-    if (String(colD[i][0] || '').trim().replace(/^'/, '') === receiptNo) return true;
+  if (lastRow < 2 || !target) return false;
+  const startRow = Math.max(2, lastRow - tailRows + 1);
+  const values = sheet.getRange(startRow, colIndex1Based, lastRow - startRow + 1, 1).getValues();
+  for (let i = 0; i < values.length; i++) {
+    if (String(values[i][0] || '').trim().replace(/^'/, '') === target) return true;
   }
   return false;
 }
@@ -400,8 +561,9 @@ function hasReceiptNo_(sheet, receiptNo) {
 function findRefOrderByReceipt_(sheet, receiptNo) {
   const lastRow = sheet.getLastRow();
   if (lastRow < 2 || !receiptNo) return '';
-  const cols = sheet.getRange(2, 1, lastRow - 1, 4).getValues();
-  for (let i = 0; i < cols.length; i++) {
+  const startRow = Math.max(2, lastRow - DEDUPE_TAIL_ROWS + 1);
+  const cols = sheet.getRange(startRow, 1, lastRow - startRow + 1, 4).getValues();
+  for (let i = cols.length - 1; i >= 0; i--) {
     if (String(cols[i][3] || '').trim().replace(/^'/, '') === receiptNo) {
       return String(cols[i][0] || '').trim();
     }
@@ -410,10 +572,14 @@ function findRefOrderByReceipt_(sheet, receiptNo) {
 }
 
 function getNextRefOrder_(sheet) {
+  const props = PropertiesService.getScriptProperties();
+  let maxSeq = parseInt(props.getProperty(LAST_SEQ_PROP) || '0', 10) || 0;
   const lastRow = sheet.getLastRow();
-  let maxSeq = 0;
+
   if (lastRow >= 2) {
-    const colA = sheet.getRange(2, 1, lastRow - 1, 1).getValues();
+    // Full scan only once when property isn't initialized yet; thereafter check recent tail
+    const startRow = maxSeq === 0 ? 2 : Math.max(2, lastRow - 50 + 1);
+    const colA = sheet.getRange(startRow, 1, lastRow - startRow + 1, 1).getValues();
     for (let i = 0; i < colA.length; i++) {
       const val = String(colA[i][0] || '');
       const m = val.match(/^Plastikaa\s*-\s*(\d+)$/i);
@@ -423,8 +589,10 @@ function getNextRefOrder_(sheet) {
       }
     }
   }
-  const next = String(maxSeq + 1).padStart(6, '0');
-  return 'Plastikaa - ' + next;
+
+  const nextSeq = maxSeq + 1;
+  props.setProperty(LAST_SEQ_PROP, String(nextSeq));
+  return 'Plastikaa - ' + String(nextSeq).padStart(6, '0');
 }
 
 function saveProofPhoto_(base64Data, mimeType, receiptNo) {

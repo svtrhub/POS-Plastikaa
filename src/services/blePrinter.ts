@@ -1,6 +1,6 @@
 import { STORE_INFO } from '../constants';
 import { OrderItem, PaymentMethod } from '../types';
-import { formatDisplayDateTime, formatNumber } from '../utils/format';
+import { formatDisplayDateTime, formatNumber, formatTimestampNow } from '../utils/format';
 
 export const SERVICE_UUID = '49535343-fe7d-4ae5-8fa9-9fafd205e455';
 export const WRITE_CHAR_UUID = '49535343-8841-43f4-a8d4-ecbe34729bb3';
@@ -75,8 +75,19 @@ export function isWebBluetoothAvailable(): boolean {
   return typeof navigator !== 'undefined' && 'bluetooth' in navigator;
 }
 
-export function isPrinterConnected(): boolean {
-  return status === 'connected' && Boolean(writeChar);
+export function hasKnownPrinter(): boolean {
+  return Boolean(currentDevice?.gatt);
+}
+
+export function toEscPosAscii(text: string): string {
+  return text
+    .replace(/×/g, 'x')
+    .replace(/[–—]/g, '-')
+    .replace(/[“”]/g, '"')
+    .replace(/[‘’]/g, "'")
+    .normalize('NFKD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/[^\x20-\x7e]/g, ' ');
 }
 
 function wrapText(text: string, width = RECEIPT_WIDTH): string[] {
@@ -163,7 +174,7 @@ export function formatReceiptLines(order: PrintableOrder): ReceiptLine[] {
   lines.push({ text: SEP });
   lines.push({ text: STORE_INFO.footerLine1, align: 'center' });
   lines.push({ text: STORE_INFO.footerLine2, align: 'center' });
-  return lines;
+  return lines.map((line) => ({ ...line, text: toEscPosAscii(line.text) }));
 }
 
 export function formatReceipt58mm(order: PrintableOrder): Uint8Array {
@@ -347,14 +358,6 @@ async function writeChunked(char: MinimalBTCharacteristic, payload: Uint8Array):
   }
 }
 
-export async function sendRawBytes(payload: Uint8Array): Promise<number> {
-  return withPrinterChar(async (char) => {
-    const t0 = performance.now();
-    await writeChunked(char, payload);
-    return Math.round(performance.now() - t0);
-  });
-}
-
 export async function printOrderReceipt(
   order: PrintableOrder,
   options?: { openDrawer?: boolean }
@@ -380,11 +383,9 @@ export async function openCashDrawer(): Promise<number> {
 }
 
 export async function printTestReceipt(): Promise<number> {
-  const now = new Date();
-  const pad = (n: number) => String(n).padStart(2, '0');
   return printOrderReceipt({
     receipt_no: 'TES-58MM',
-    timestamp: `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())} ${pad(now.getHours())}:${pad(now.getMinutes())}:00`,
+    timestamp: formatTimestampNow(),
     payment_method: 'Tunai',
     discount_total: 0,
     gross_total: 25000,

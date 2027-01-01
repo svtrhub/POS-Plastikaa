@@ -1,7 +1,8 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { Delete, X } from 'lucide-react';
+import { Delete } from 'lucide-react';
 import { formatNumber, formatRupiah } from '../utils/format';
 import { playTone } from '../utils/sound';
+import { Modal } from './Modal';
 
 export interface CashChangeData {
   receiptNo: string;
@@ -83,7 +84,7 @@ export const CashChangeModal: React.FC<CashChangeModalProps> = ({ data, onClose 
   useEffect(() => {
     if (!data) return;
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape' || e.key === 'Enter') {
+      if (e.key === 'Enter') {
         e.preventDefault();
         onClose();
       } else if (/^[0-9]$/.test(e.key)) {
@@ -111,40 +112,14 @@ export const CashChangeModal: React.FC<CashChangeModalProps> = ({ data, onClose 
   const diff = received - data.total;
 
   return (
-    <div
-      className="fixed inset-0 z-50 bg-[#141A19]/35 backdrop-blur-[2px] flex items-center justify-center p-4"
-      onClick={onClose}
+    <Modal
+      isOpen={Boolean(data)}
+      onClose={onClose}
+      title="Kembalian Tunai"
+      subtitle={data.receiptNo}
+      maxWidth="sm"
     >
-      <div
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby="cash-change-title"
-        className="w-full max-w-sm bg-white rounded-2xl border border-[rgba(17,24,23,0.08)] shadow-xl overflow-hidden select-none"
-        onClick={(e) => e.stopPropagation()}
-      >
-        {/* Header */}
-        <div className="h-14 px-5 border-b border-[rgba(17,24,23,0.08)] flex items-center justify-between">
-          <div className="min-w-0">
-            <h2
-              id="cash-change-title"
-              className="text-[15px] font-semibold tracking-[-0.01em] text-[#141A19]"
-            >
-              Kembalian Tunai
-            </h2>
-            <div className="font-mono num text-[11px] text-[#889390] truncate">
-              {data.receiptNo}
-            </div>
-          </div>
-          <button
-            type="button"
-            onClick={onClose}
-            className="tactile w-8 h-8 rounded-lg flex items-center justify-center text-[#525E5C] hover:bg-[#ECECE7] shrink-0"
-            aria-label="Tutup"
-          >
-            <X strokeWidth={1.6} className="w-4 h-4" />
-          </button>
-        </div>
-
+      <div className="select-none">
         {/* Summary Strip + Hero Change Box */}
         <div className="px-5 pt-4 pb-3 space-y-3">
           <div className="space-y-1.5">
@@ -300,6 +275,6 @@ export const CashChangeModal: React.FC<CashChangeModalProps> = ({ data, onClose 
           </button>
         </div>
       </div>
-    </div>
+    </Modal>
   );
 };

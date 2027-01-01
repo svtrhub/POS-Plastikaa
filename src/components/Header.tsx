@@ -15,8 +15,8 @@ interface HeaderProps {
   isOnline: boolean;
   isSyncing: boolean;
   hasSyncError: boolean;
+  lastSyncError?: string;
   queueLength: number;
-  hasApiUrl: boolean;
   onSyncClick: () => void;
   onOpenSettings: () => void;
   ordersCount: number;
@@ -34,8 +34,8 @@ export const Header: React.FC<HeaderProps> = ({
   isOnline,
   isSyncing,
   hasSyncError,
+  lastSyncError,
   queueLength,
-  hasApiUrl,
   onSyncClick,
   onOpenSettings,
   ordersCount,
@@ -54,9 +54,6 @@ export const Header: React.FC<HeaderProps> = ({
   let syncBtnClass = 'bg-[#1B6B52] active:bg-[#14533F] text-white';
   if (!isOnline) {
     syncText = queueLength > 0 ? `OFFLINE (${queueLength})` : 'OFFLINE';
-    syncBtnClass = 'bg-[#DC2626] active:bg-[#B91C1C] text-white';
-  } else if (!hasApiUrl) {
-    syncText = queueLength > 0 ? `NO URL (${queueLength})` : 'NO URL';
     syncBtnClass = 'bg-[#DC2626] active:bg-[#B91C1C] text-white';
   } else if (hasSyncError) {
     syncText = `RETRY (${queueLength})`;
@@ -114,6 +111,7 @@ export const Header: React.FC<HeaderProps> = ({
           <button
             type="button"
             onClick={() => onTabChange('stok')}
+            title={lowStockCount > 0 ? `${lowStockCount} produk stok menipis atau habis` : 'Stok'}
             className={`tactile h-8 px-2.5 sm:px-3 rounded-[6px] text-[13px] font-medium flex items-center gap-1.5 ${
               activeTab === 'stok'
                 ? 'bg-white text-[#141A19] shadow-[0_1px_2px_rgba(17,24,23,0.08)]'
@@ -180,7 +178,7 @@ export const Header: React.FC<HeaderProps> = ({
             type="button"
             onClick={onSyncClick}
             className={`tactile h-9 px-2.5 rounded-lg text-[11px] font-semibold tracking-[0.03em] flex items-center justify-center gap-1.5 num whitespace-nowrap ${syncBtnClass}`}
-            title="Ketuk untuk sinkronisasi"
+            title={hasSyncError && lastSyncError ? `Error: ${lastSyncError}` : 'Ketuk untuk sinkronisasi'}
           >
             {isSyncing && (
               <Loader2 strokeWidth={1.8} className="w-3.5 h-3.5 animate-spin shrink-0" aria-hidden="true" />

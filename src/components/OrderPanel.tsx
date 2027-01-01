@@ -1,6 +1,5 @@
 import React, { useState } from 'react';
 import {
-  Banknote,
   Camera,
   Delete,
   Eye,
@@ -13,6 +12,7 @@ import {
 import { OrderItem, PaymentMethod } from '../types';
 import { formatNumber, formatRupiah } from '../utils/format';
 import { compressImageFile } from '../utils/imageCompress';
+import { PaymentToggle } from './PaymentToggle';
 
 export type NumpadMode = 'qty' | 'diskon';
 
@@ -319,32 +319,11 @@ export const OrderPanel: React.FC<OrderPanelProps> = ({
       <div className="shrink-0 p-3 pt-2 pb-[calc(12px+env(safe-area-inset-bottom,0px))] bg-[#F5F5F2] flex flex-col gap-2">
         <div className="flex items-center gap-2">
           {/* Segmented Tunai | QRIS */}
-          <div className="flex-1 grid grid-cols-2 bg-[#ECECE7] p-1 rounded-[10px] h-10">
-            <button
-              type="button"
-              onClick={() => onPaymentChange('Tunai')}
-              className={`tactile rounded-[6px] text-[13px] font-medium flex items-center justify-center gap-1.5 ${
-                !isQRIS
-                  ? 'bg-white text-[#141A19] shadow-[0_1px_2px_rgba(17,24,23,0.08)]'
-                  : 'text-[#525E5C]'
-              }`}
-            >
-              <Banknote strokeWidth={1.6} className="w-4 h-4" />
-              <span>Tunai</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => onPaymentChange('QRIS')}
-              className={`tactile rounded-[6px] text-[13px] font-medium flex items-center justify-center gap-1.5 ${
-                isQRIS
-                  ? 'bg-white text-[#141A19] shadow-[0_1px_2px_rgba(17,24,23,0.08)]'
-                  : 'text-[#525E5C]'
-              }`}
-            >
-              <QrCode strokeWidth={1.6} className="w-4 h-4" />
-              <span>QRIS</span>
-            </button>
-          </div>
+          <PaymentToggle
+            value={paymentMethod}
+            onChange={onPaymentChange}
+            className="flex-1"
+          />
 
           {/* QRIS Display button (only when QRIS + image uploaded) */}
           {isQRIS && hasQrisImage && (

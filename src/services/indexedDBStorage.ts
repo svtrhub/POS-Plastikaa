@@ -169,17 +169,18 @@ function lsSaveHistory(item: SalesHistoryItem): void {
   lsWrite(LS_HISTORY_KEY, noPhotos);
 }
 
-function lsSaveQueue(order: QueuedOrder): void {
+function lsSaveQueue(order: QueuedOrder): boolean {
   const list = lsRead<QueuedOrder[]>(LS_QUEUE_KEY, []);
   const next = [...list.filter((q) => q.order_id !== order.order_id), order];
-  if (lsWrite(LS_QUEUE_KEY, next)) return;
+  if (lsWrite(LS_QUEUE_KEY, next)) return true;
   // Avoid dropping the order text if base64 photo exceeds localStorage quota.
   if (order.photo_base64) {
-    lsWrite(LS_QUEUE_KEY, [
+    return lsWrite(LS_QUEUE_KEY, [
       ...list.filter((q) => q.order_id !== order.order_id),
       { ...order, photo_base64: '', photo_mime: '' },
     ]);
   }
+  return false;
 }
 
 function lsRemoveQueue(orderId: string): void {
@@ -188,11 +189,21 @@ function lsRemoveQueue(orderId: string): void {
   lsWrite(LS_QUEUE_KEY, next);
 }
 
+function lsRemoveHistory(orderId: string): void {
+  const list = lsRead<SalesHistoryItem[]>(LS_HISTORY_KEY, []);
+  const next = list.filter((h) => h.order_id !== orderId);
+  if (next.length !== list.length) {
+    lsWrite(LS_HISTORY_KEY, next);
+  }
+}
+
 export async function saveQueuedOrder(order: QueuedOrder): Promise<void> {
   try {
     await runTx(STORE_QUEUE, 'readwrite', (s) => s.put(order));
   } catch {
-    lsSaveQueue(order);
+    if (!lsSaveQueue(order)) {
+      throw new Error('Penyimpanan penuh. Tidak dapat menyimpan pesanan offline.');
+    }
     return;
   }
   lsRemoveQueue(order.order_id);
@@ -232,6 +243,47 @@ export async function saveHistoryItem(item: SalesHistoryItem): Promise<void> {
   const lsRows = lsRead<SalesHistoryItem[]>(LS_HISTORY_KEY, []);
   if (lsRows.some((h) => h.order_id === item.order_id)) {
     lsSaveHistory(item);
+  }
+}
+
+export async function removeHistoryItem(orderId: string): Promise<void> {
+  lsRemoveHistory(orderId);
+  try {
+    await runTx(STORE_HISTORY, 'readwrite', (s) => s.delete(orderId));
+  } catch {
+    // ignore if IDB is unavailable
+  }
+}
+
+export async function pruneSyncedHistory(keepDays = 7): Promise<void> {
+  const cutoffDate = new Date(Date.now() - keepDays * 24 * 60 * 60 * 1000);
+  const pad = (n: number) => String(n).padStart(2, '0');
+  const cutoff = `${cutoffDate.getFullYear()}-${pad(cutoffDate.getMonth() + 1)}-${pad(cutoffDate.getDate())} 00:00:00`;
+
+  // Prune localStorage fallback
+  const lsRows = lsRead<SalesHistoryItem[]>(LS_HISTORY_KEY, []);
+  const keptLs = lsRows
+    .filter((h) => h.is_local_pending || String(h.timestamp || '') >= cutoff)
+    .map((h) => (!h.is_local_pending && h.photo_base64 ? { ...h, photo_base64: undefined } : h));
+  if (keptLs.length !== lsRows.length || lsRows.some((h) => !h.is_local_pending && h.photo_base64)) {
+    lsWrite(LS_HISTORY_KEY, keptLs);
+  }
+
+  // Prune IndexedDB synced history + strip synced base64 photos
+  try {
+    const rows = (await runTx<SalesHistoryItem[]>(STORE_HISTORY, 'readonly', (s) => s.getAll())) || [];
+    for (const row of rows) {
+      if (row.is_local_pending) continue;
+      if (String(row.timestamp || '') < cutoff) {
+        await runTx(STORE_HISTORY, 'readwrite', (s) => s.delete(row.order_id));
+      } else if (row.photo_base64) {
+        await runTx(STORE_HISTORY, 'readwrite', (s) =>
+          s.put({ ...row, photo_base64: undefined })
+        );
+      }
+    }
+  } catch {
+    // ignore IDB errors during background pruning
   }
 }
 

@@ -1,22 +1,28 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { ShoppingBag, X } from 'lucide-react';
-import { CATEGORIES } from './constants';
-import { Header, ActiveTab } from './components/Header';
+import { BluetoothConnected, ShoppingBag, X } from 'lucide-react';
+import { CATEGORIES, getCategoryMeta } from './constants';
 import { CashChangeData, CashChangeModal } from './components/CashChangeModal';
+import { ActiveTab, Header } from './components/Header';
 import { InventoryView, StockProductEntry } from './components/InventoryView';
-import { OrderPanel, NumpadMode } from './components/OrderPanel';
+import { Modal } from './components/Modal';
+import { OrderPanel } from './components/OrderPanel';
 import { OrdersView } from './components/OrdersView';
 import { ProductCard } from './components/ProductCard';
+import { RefundModal, RefundSubmitPayload } from './components/RefundModal';
+import { SettingsModal } from './components/SettingsModal';
 import {
   computeRefundSummary,
-  getRefundTargetKey,
-  RefundModal,
-  RefundSubmitPayload,
-} from './components/RefundModal';
-import { SettingsModal } from './components/SettingsModal';
+  computeSoldBySku,
+  getRefundInfo,
+  matchesTokens,
+  needsStockAttention,
+  skuKey,
+} from './domain/orders';
+import { useCart } from './hooks/useCart';
 import {
   connectPrinter,
   disconnectPrinter,
+  hasKnownPrinter,
   openCashDrawer,
   printOrderReceipt,
   printTestReceipt,
@@ -27,8 +33,6 @@ import { getConfigValue, setConfigValue } from './services/indexedDBStorage';
 import { syncEngine, SyncState } from './services/syncEngine';
 import {
   IndexedProduct,
-  OrderItem,
-  PaymentMethod,
   Product,
   QueuedOrder,
   SalesHistoryItem,
@@ -55,14 +59,6 @@ export default function App() {
   const [searchQuery, setSearchQuery] = useState('');
   const [activeCategory, setActiveCategory] = useState<string>('ALL');
 
-  const [cart, setCart] = useState<Record<string, number>>({});
-  const [selectedProductId, setSelectedProductId] = useState<string | null>(null);
-  const [numpadMode, setNumpadMode] = useState<NumpadMode>('qty');
-  const [qtyFreshEdit, setQtyFreshEdit] = useState(true);
-  const [discount, setDiscount] = useState(0);
-  const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>('Tunai');
-  const [photoBase64, setPhotoBase64] = useState('');
-  const [photoMime, setPhotoMime] = useState('image/jpeg');
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [isMobileCartOpen, setIsMobileCartOpen] = useState(false);
 
@@ -75,6 +71,9 @@ export default function App() {
     apiUrl: syncEngine.getApiUrl(),
     isOnline: typeof navigator !== 'undefined' ? navigator.onLine : true,
     lastError: '',
+    ordersDays: 30,
+    ordersHasMore: false,
+    menuWarnings: [],
   });
   const [isSyncingMenu, setIsSyncingMenu] = useState(false);
 
@@ -87,6 +86,7 @@ export default function App() {
   const [autoOpenDrawer, setAutoOpenDrawer] = useState(true);
 
   const [isSettingsOpen, setIsSettingsOpen] = useState(false);
+  const [isPrinterPromptOpen, setIsPrinterPromptOpen] = useState(false);
   const [cashCalc, setCashCalc] = useState<CashChangeData | null>(null);
   const [refundTarget, setRefundTarget] = useState<SalesHistoryItem | null>(null);
   const [isSubmittingRefund, setIsSubmittingRefund] = useState(false);
@@ -105,57 +105,24 @@ export default function App() {
     []
   );
 
-  useEffect(() => {
-    const unsubSync = syncEngine.subscribe(setSyncState);
-    const unsubPrinter = subscribePrinter(setPrinterState);
-    void (async () => {
-      const [savedAutoPrint, savedAutoDrawer, savedQris] = await Promise.all([
-        getConfigValue<boolean>('autoPrint'),
-        getConfigValue<boolean>('autoOpenDrawer'),
-        getConfigValue<string>('qrisImage'),
-      ]);
-      if (savedAutoPrint !== null) setAutoPrint(savedAutoPrint);
-      if (savedAutoDrawer !== null) setAutoOpenDrawer(savedAutoDrawer);
-      if (savedQris) setQrisImage(savedQris);
-    })();
-    if (syncEngine.getApiUrl()) {
-      void syncEngine.fetchMenu().then((res) => {
-        if (res.source === 'live') setProducts(res.products);
-      });
-      void syncEngine.fetchOrders().catch(() => {});
-    }
-    return () => {
-      unsubSync();
-      unsubPrinter();
-      if (toastTimer.current) clearTimeout(toastTimer.current);
-    };
-  }, []);
-
-  // Fixed SKU reference map (only for unique SKUs so duplicate SKUs never mislabel items)
-  const productNameBySku = useMemo(() => {
+  // Fixed SKU reference maps (only for unique SKUs so duplicate SKUs never mislabel items)
+  const { productNameBySku, productPriceBySku } = useMemo(() => {
     const counts = new Map<string, number>();
     for (const p of products) {
-      const k = p.sku.trim().toUpperCase();
+      const k = skuKey(p.sku);
       if (!k) continue;
       counts.set(k, (counts.get(k) || 0) + 1);
     }
-    const map = new Map<string, string>();
+    const nameMap = new Map<string, string>();
+    const priceMap = new Map<string, number>();
     for (const p of products) {
-      const k = p.sku.trim().toUpperCase();
+      const k = skuKey(p.sku);
       if (k && counts.get(k) === 1) {
-        map.set(k, p.name);
+        nameMap.set(k, p.name);
+        if (p.price > 0) priceMap.set(k, p.price);
       }
     }
-    return map;
-  }, [products]);
-
-  const productPriceBySku = useMemo(() => {
-    const map = new Map<string, number>();
-    for (const p of products) {
-      const k = p.sku.trim().toUpperCase();
-      if (k && p.price > 0) map.set(k, p.price);
-    }
-    return map;
+    return { productNameBySku: nameMap, productPriceBySku: priceMap };
   }, [products]);
 
   const refundSummary = useMemo(
@@ -163,31 +130,27 @@ export default function App() {
     [syncState.history]
   );
 
-  // Compute net sold quantity per SKU from ALL orders (Sheet + local pending; refunds cancel sales)
-  const soldBySku = useMemo(() => {
-    const map = new Map<string, number>();
-    for (const order of syncState.history) {
-      const isRefund =
-        order.net_total < 0 || /^PENGEMBALIAN DANA/i.test(order.ref_order || '');
-      const sign = isRefund ? -1 : 1;
-      for (const item of order.items) {
-        const k = item.sku.trim().toUpperCase();
-        if (!k) continue;
-        map.set(k, (map.get(k) || 0) + sign * item.qty);
-      }
-    }
-    for (const [k, v] of map.entries()) {
-      if (v < 0) map.set(k, 0);
-    }
-    return map;
-  }, [syncState.history]);
+  // Compute net sold per SKU from local pending orders (when serverSold is present) or all orders (fallback)
+  const hasServerStock = useMemo(
+    () => products.some((p) => typeof p.serverSold === 'number'),
+    [products]
+  );
 
-  // Live remaining stock derived from Sheet stock minus net sold per SKU
+  const soldBySku = useMemo(() => {
+    const sourceOrders = hasServerStock
+      ? syncState.history.filter((o) => o.is_local_pending)
+      : syncState.history;
+    return computeSoldBySku(sourceOrders);
+  }, [syncState.history, hasServerStock]);
+
+  // Live remaining stock derived from Sheet stock minus server/local net sold per SKU
   const stockEntries: StockProductEntry[] = useMemo(
     () =>
       products.map((p) => {
-        const k = p.sku.trim().toUpperCase();
-        const soldQty = k ? soldBySku.get(k) || 0 : 0;
+        const k = skuKey(p.sku);
+        const pendingSold = k ? soldBySku.get(k) || 0 : 0;
+        const soldQty =
+          typeof p.serverSold === 'number' ? p.serverSold + pendingSold : pendingSold;
         const remainingStock = p.trackInventory ? Math.max(0, p.stock - soldQty) : p.stock;
         return {
           product: { ...p, stock: remainingStock },
@@ -201,7 +164,6 @@ export default function App() {
 
   const liveProducts = useMemo(() => stockEntries.map((e) => e.product), [stockEntries]);
 
-  // Pre-indexed product list for 0ms multi-token search across 187+ SKUs
   const indexedProducts: IndexedProduct[] = useMemo(
     () =>
       liveProducts.map((p) => ({
@@ -217,48 +179,118 @@ export default function App() {
     return map;
   }, [liveProducts]);
 
-  const categoryCounts = useMemo(() => {
+  const cartState = useCart(productById);
+  const {
+    cart,
+    selectedProductId,
+    numpadMode,
+    discount: clampedDiscount,
+    paymentMethod,
+    photoBase64,
+    photoMime,
+    orderItems,
+    grossTotal,
+    netTotal,
+    totalQty,
+    handleAddProduct,
+    handleSelectLine,
+    handleRemoveLine,
+    handleClearCart,
+    handlePaymentChange,
+    handleModeChange,
+    handleNumpadDigit,
+    handleNumpadBackspace,
+    handleNumpadClear,
+    pruneMissingProducts,
+    setPhoto,
+  } = cartState;
+
+  // Dynamic category list (known editorial order + any new category added in Sheet)
+  const { categoryCounts, visibleCategories } = useMemo(() => {
     const counts: Record<string, number> = {};
     for (const p of liveProducts) {
       counts[p.category] = (counts[p.category] || 0) + 1;
     }
-    return counts;
+    const knownKeys = new Set(CATEGORIES.map((c) => c.key));
+    const extras = Object.keys(counts)
+      .filter((k) => !knownKeys.has(k))
+      .map((k) => ({ ...getCategoryMeta(k), key: k, label: k }));
+    return {
+      categoryCounts: counts,
+      visibleCategories: [...CATEGORIES, ...extras].filter((c) => (counts[c.key] || 0) > 0),
+    };
   }, [liveProducts]);
 
   const lowStockCount = useMemo(
-    () => liveProducts.filter((p) => p.trackInventory && p.stock <= 5).length,
+    () => liveProducts.filter((p) => needsStockAttention(p.stock, p.trackInventory)).length,
     [liveProducts]
   );
 
   const filteredProducts = useMemo(() => {
-    const tokens = searchQuery.trim().toLowerCase().split(/\s+/).filter(Boolean);
     return indexedProducts.filter((p) => {
       if (activeCategory !== 'ALL' && p.category !== activeCategory) return false;
-      for (let i = 0; i < tokens.length; i++) {
-        if (!p._search.includes(tokens[i])) return false;
-      }
-      return true;
+      return matchesTokens(p._search, searchQuery);
     });
   }, [indexedProducts, activeCategory, searchQuery]);
 
-  const orderItems: OrderItem[] = useMemo(() => {
-    const list: OrderItem[] = [];
-    for (const [productId, qty] of Object.entries(cart)) {
-      if (qty <= 0) continue;
-      const p = productById.get(productId);
-      if (!p) continue;
-      list.push({ productId, sku: p.sku, name: p.name, qty, unit_price: p.price });
-    }
-    return list;
-  }, [cart, productById]);
-
-  const grossTotal = useMemo(
-    () => orderItems.reduce((sum, i) => sum + i.qty * i.unit_price, 0),
-    [orderItems]
+  const applyFetchedProducts = useCallback(
+    (nextProducts: Product[]) => {
+      setProducts(nextProducts);
+      pruneMissingProducts(new Set(nextProducts.map((p) => p.id)));
+    },
+    [pruneMissingProducts]
   );
-  const clampedDiscount = Math.min(Math.max(0, discount), grossTotal);
-  const netTotal = Math.max(0, grossTotal - clampedDiscount);
-  const totalQty = useMemo(() => orderItems.reduce((sum, i) => sum + i.qty, 0), [orderItems]);
+
+  const syncMenu = useCallback(
+    async (opts?: { withOrders?: boolean; notify?: boolean }) => {
+      setIsSyncingMenu(true);
+      try {
+        const [menuRes] = await Promise.all([
+          syncEngine.fetchMenu(),
+          opts?.withOrders ? syncEngine.fetchOrders().catch(() => null) : Promise.resolve(null),
+        ]);
+        applyFetchedProducts(menuRes.products);
+        if (opts?.notify) {
+          showToast(
+            menuRes.source === 'live'
+              ? opts.withOrders
+                ? `Stok sinkron (${menuRes.products.length} produk)`
+                : `Menu sinkron (${menuRes.products.length} produk)`
+              : 'Menampilkan cache menu lokal.',
+            menuRes.source === 'live' ? 'info' : 'error'
+          );
+        }
+        return menuRes;
+      } finally {
+        setIsSyncingMenu(false);
+      }
+    },
+    [applyFetchedProducts, showToast]
+  );
+
+  useEffect(() => {
+    const unsubSync = syncEngine.subscribe(setSyncState);
+    const unsubPrinter = subscribePrinter(setPrinterState);
+    void (async () => {
+      const [savedAutoPrint, savedAutoDrawer, savedQris] = await Promise.all([
+        getConfigValue<boolean>('autoPrint'),
+        getConfigValue<boolean>('autoOpenDrawer'),
+        getConfigValue<string>('qrisImage'),
+      ]);
+      if (savedAutoPrint !== null) setAutoPrint(savedAutoPrint);
+      if (savedAutoDrawer !== null) setAutoOpenDrawer(savedAutoDrawer);
+      if (savedQris) setQrisImage(savedQris);
+    })();
+    void syncEngine.fetchMenu().then((res) => {
+      if (res.source === 'live') applyFetchedProducts(res.products);
+    });
+    void syncEngine.fetchOrders().catch(() => {});
+    return () => {
+      unsubSync();
+      unsubPrinter();
+      if (toastTimer.current) clearTimeout(toastTimer.current);
+    };
+  }, [applyFetchedProducts]);
 
   useEffect(() => {
     const handleBeforeUnload = (e: BeforeUnloadEvent) => {
@@ -272,122 +304,13 @@ export default function App() {
   }, [orderItems.length, syncState.queue.length]);
 
   useEffect(() => {
-    if (!isQrisModalOpen && !photoViewerUrl) return;
+    if (!photoViewerUrl) return;
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        setIsQrisModalOpen(false);
-        setPhotoViewerUrl('');
-      }
+      if (e.key === 'Escape') setPhotoViewerUrl('');
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [isQrisModalOpen, photoViewerUrl]);
-
-  const handleAddProduct = useCallback((product: Product) => {
-    playTone('tap');
-    setCart((prev) => ({
-      ...prev,
-      [product.id]: (prev[product.id] || 0) + 1,
-    }));
-    setSelectedProductId(product.id);
-    setNumpadMode('qty');
-    setQtyFreshEdit(true);
-  }, []);
-
-  const handleSelectLine = useCallback((productId: string) => {
-    setSelectedProductId(productId);
-    setQtyFreshEdit(true);
-  }, []);
-
-  const handleRemoveLine = useCallback((productId: string) => {
-    setCart((prev) => {
-      const next = { ...prev };
-      delete next[productId];
-      return next;
-    });
-    setSelectedProductId((curr) => (curr === productId ? null : curr));
-    setQtyFreshEdit(true);
-  }, []);
-
-  const handleClearCart = useCallback(() => {
-    setCart({});
-    setSelectedProductId(null);
-    setDiscount(0);
-    setPhotoBase64('');
-    setQtyFreshEdit(true);
-    setNumpadMode('qty');
-  }, []);
-
-  const handlePaymentChange = useCallback((method: PaymentMethod) => {
-    setPaymentMethod(method);
-    if (method === 'Tunai') {
-      // Strictly clear photo when switching back to Tunai
-      setPhotoBase64('');
-    }
-  }, []);
-
-  const handleModeChange = useCallback((mode: NumpadMode) => {
-    setNumpadMode(mode);
-    setQtyFreshEdit(true);
-  }, []);
-
-  const handleNumpadDigit = useCallback(
-    (digit: string) => {
-      playTone('tap');
-      if (numpadMode === 'diskon') {
-        setDiscount((prev) => {
-          const nextStr = prev === 0 && digit === '000' ? '0' : `${prev}${digit}`;
-          return Math.min(99999999, parseInt(nextStr, 10) || 0);
-        });
-        return;
-      }
-
-      if (!selectedProductId) return;
-      setCart((prev) => {
-        const currentQty = prev[selectedProductId] || 0;
-        const nextStr = qtyFreshEdit ? digit : `${currentQty}${digit}`;
-        const nextQty = Math.min(9999, parseInt(nextStr, 10) || 0);
-        return { ...prev, [selectedProductId]: nextQty };
-      });
-      setQtyFreshEdit(false);
-    },
-    [numpadMode, selectedProductId, qtyFreshEdit]
-  );
-
-  const handleNumpadBackspace = useCallback(() => {
-    playTone('tap');
-    if (numpadMode === 'diskon') {
-      setDiscount((prev) => Math.floor(prev / 10));
-      return;
-    }
-    if (!selectedProductId) return;
-    setCart((prev) => {
-      const currentQty = prev[selectedProductId] || 0;
-      const nextQty = Math.floor(currentQty / 10);
-      if (nextQty <= 0) {
-        const next = { ...prev };
-        delete next[selectedProductId];
-        return next;
-      }
-      return { ...prev, [selectedProductId]: nextQty };
-    });
-    setQtyFreshEdit(false);
-  }, [numpadMode, selectedProductId]);
-
-  const handleNumpadClear = useCallback(() => {
-    playTone('tap');
-    if (numpadMode === 'diskon') {
-      setDiscount(0);
-      return;
-    }
-    if (!selectedProductId) return;
-    setCart((prev) => {
-      const next = { ...prev };
-      delete next[selectedProductId];
-      return next;
-    });
-    setQtyFreshEdit(true);
-  }, [numpadMode, selectedProductId]);
+  }, [photoViewerUrl]);
 
   const handleConnectPrinter = useCallback(
     async (fallbackAll = false) => {
@@ -431,7 +354,7 @@ export default function App() {
         const canonicalOrder = {
           ...order,
           items: order.items.map((item) => {
-            const key = item.sku.trim().toUpperCase();
+            const key = skuKey(item.sku);
             return {
               ...item,
               name: (key && productNameBySku.get(key)) || item.name,
@@ -449,98 +372,133 @@ export default function App() {
     [productNameBySku, showToast]
   );
 
-  const handleSubmitOrder = useCallback(async () => {
-    if (orderItems.length === 0 || isSubmitting) return;
-    if (paymentMethod === 'QRIS' && !photoBase64) {
-      showToast('Ambil foto bukti QRIS dulu.', 'error');
-      return;
-    }
+  // Unified printer/drawer/toast cascade for both checkout and refund (Q1 + L7 auto-reconnect)
+  const finishTransaction = useCallback(
+    async (
+      order: QueuedOrder,
+      saved: SalesHistoryItem,
+      opts: { label: string; isTunai: boolean; skipPrinter?: boolean }
+    ) => {
+      const shouldKick = opts.isTunai && autoOpenDrawer;
+      const canTryPrinter =
+        !opts.skipPrinter && (printerState.status === 'connected' || hasKnownPrinter());
 
-    setIsSubmitting(true);
-    try {
-      const now = new Date();
-      const order: QueuedOrder = {
-        action: 'submitOrder',
-        order_id: generateOrderId(now),
-        receipt_no: generateReceiptNo(now),
-        timestamp: formatTimestampNow(now),
-        payment_method: paymentMethod,
-        discount_total: clampedDiscount,
-        gross_total: grossTotal,
-        net_total: netTotal,
-        items: orderItems,
-        photo_base64: paymentMethod === 'QRIS' ? photoBase64 : '',
-        photo_mime: paymentMethod === 'QRIS' ? photoMime : '',
-      };
-
-      const saved = await syncEngine.enqueueOrder(order);
-      // Local stock automatically recalculates via soldBySku from syncState.history
-      playTone('success');
-      handleClearCart();
-      setIsMobileCartOpen(false);
-
-      const shouldKick = paymentMethod === 'Tunai' && autoOpenDrawer;
-      if (printerState.status === 'connected') {
+      if (canTryPrinter) {
         if (autoPrint) {
           try {
             const ms = await printOrderReceipt(order, { openDrawer: shouldKick });
             showToast(
               shouldKick
-                ? `Tersimpan, laci dibuka & tercetak (${ms} ms)`
-                : `Tersimpan & tercetak (${ms} ms)`
+                ? `${opts.label}, laci dibuka & tercetak (${ms} ms)`
+                : `${opts.label} & tercetak (${ms} ms)`
             );
+            return;
           } catch {
-            showToast('Tersimpan, cetak gagal.', 'error', 'Cetak Ulang', () => {
+            showToast(`${opts.label}, cetak gagal.`, 'error', 'Cetak Ulang', () => {
               void handleReprint(saved);
             });
+            return;
           }
-        } else if (shouldKick) {
+        }
+        if (shouldKick) {
           try {
             await openCashDrawer();
-            showToast('Tersimpan & laci dibuka');
+            showToast(`${opts.label} & laci dibuka`);
+            return;
           } catch {
-            showToast('Tersimpan, gagal buka laci', 'error');
+            showToast(`${opts.label}, gagal buka laci.`, 'error');
+            return;
           }
-        } else {
-          showToast(
-            syncState.isOnline && syncState.apiUrl
-              ? 'Pesanan tersimpan.'
-              : 'Tersimpan offline (antre sync).'
-          );
         }
-      } else {
-        showToast(
-          syncState.isOnline && syncState.apiUrl
-            ? 'Pesanan tersimpan.'
-            : 'Tersimpan offline (antre sync).'
-        );
       }
 
-      if (paymentMethod === 'Tunai' && order.net_total > 0) {
-        setCashCalc({ receiptNo: order.receipt_no, total: order.net_total });
+      showToast(syncState.isOnline ? `${opts.label}.` : `${opts.label} (offline, antre sync).`);
+    },
+    [autoOpenDrawer, autoPrint, printerState.status, syncState.isOnline, handleReprint, showToast]
+  );
+
+  const submitOrderNow = useCallback(
+    async (skipPrinter = false) => {
+      if (orderItems.length === 0 || isSubmitting) return;
+      if (paymentMethod === 'QRIS' && !photoBase64) {
+        showToast('Ambil foto bukti QRIS dulu.', 'error');
+        return;
       }
-    } catch (err) {
-      playTone('error');
-      showToast(err instanceof Error ? err.message : 'Gagal menyimpan pesanan.', 'error');
-    } finally {
-      setIsSubmitting(false);
+
+      setIsSubmitting(true);
+      try {
+        const now = new Date();
+        const order: QueuedOrder = {
+          action: 'submitOrder',
+          order_id: generateOrderId(now),
+          receipt_no: generateReceiptNo(now),
+          timestamp: formatTimestampNow(now),
+          payment_method: paymentMethod,
+          discount_total: clampedDiscount,
+          gross_total: grossTotal,
+          net_total: netTotal,
+          items: orderItems,
+          photo_base64: paymentMethod === 'QRIS' ? photoBase64 : '',
+          photo_mime: paymentMethod === 'QRIS' ? photoMime : '',
+        };
+
+        const saved = await syncEngine.enqueueOrder(order);
+        playTone('success');
+        handleClearCart();
+        setIsMobileCartOpen(false);
+
+        await finishTransaction(order, saved, {
+          label: 'Pesanan tersimpan',
+          isTunai: paymentMethod === 'Tunai',
+          skipPrinter,
+        });
+
+        if (paymentMethod === 'Tunai' && order.net_total > 0) {
+          setCashCalc({ receiptNo: order.receipt_no, total: order.net_total });
+        }
+      } catch (err) {
+        playTone('error');
+        showToast(err instanceof Error ? err.message : 'Gagal menyimpan pesanan.', 'error');
+      } finally {
+        setIsSubmitting(false);
+      }
+    },
+    [
+      orderItems,
+      isSubmitting,
+      paymentMethod,
+      photoBase64,
+      photoMime,
+      clampedDiscount,
+      grossTotal,
+      netTotal,
+      handleClearCart,
+      finishTransaction,
+      showToast,
+    ]
+  );
+
+  const handleSubmitOrder = useCallback(() => {
+    if (orderItems.length === 0 || isSubmitting) return;
+    if (paymentMethod === 'QRIS' && !photoBase64) {
+      showToast('Ambil foto bukti QRIS dulu.', 'error');
+      return;
     }
+    const wantsPrinter = autoPrint || (paymentMethod === 'Tunai' && autoOpenDrawer);
+    if (wantsPrinter && printerState.status !== 'connected' && !hasKnownPrinter()) {
+      setIsPrinterPromptOpen(true);
+      return;
+    }
+    void submitOrderNow(false);
   }, [
-    orderItems,
+    orderItems.length,
     isSubmitting,
     paymentMethod,
     photoBase64,
-    photoMime,
-    clampedDiscount,
-    grossTotal,
-    netTotal,
     autoPrint,
     autoOpenDrawer,
     printerState.status,
-    syncState.isOnline,
-    syncState.apiUrl,
-    handleClearCart,
-    handleReprint,
+    submitOrderNow,
     showToast,
   ]);
 
@@ -568,42 +526,14 @@ export default function App() {
           photo_mime: '',
         };
 
-        await syncEngine.enqueueOrder(refundOrder);
+        const saved = await syncEngine.enqueueOrder(refundOrder);
         setRefundTarget(null);
         playTone('success');
 
-        const shouldKick = payload.paymentMethod === 'Tunai' && autoOpenDrawer;
-        if (printerState.status === 'connected') {
-          if (autoPrint) {
-            try {
-              const ms = await printOrderReceipt(refundOrder, { openDrawer: shouldKick });
-              showToast(
-                shouldKick
-                  ? `Retur dicatat (-${formatRupiah(payload.refundAmount)}), laci dibuka & tercetak (${ms} ms)`
-                  : `Retur dicatat (-${formatRupiah(payload.refundAmount)}) & tercetak (${ms} ms)`
-              );
-            } catch {
-              showToast(
-                `Retur dicatat (-${formatRupiah(payload.refundAmount)}), cetak gagal.`,
-                'error'
-              );
-            }
-          } else if (shouldKick) {
-            try {
-              await openCashDrawer();
-              showToast(`Retur dicatat (-${formatRupiah(payload.refundAmount)}) & laci dibuka`);
-            } catch {
-              showToast(
-                `Retur dicatat (-${formatRupiah(payload.refundAmount)}), gagal buka laci.`,
-                'error'
-              );
-            }
-          } else {
-            showToast(`Retur dicatat (-${formatRupiah(payload.refundAmount)})`);
-          }
-        } else {
-          showToast(`Retur dicatat (-${formatRupiah(payload.refundAmount)})`);
-        }
+        await finishTransaction(refundOrder, saved, {
+          label: `Retur dicatat (-${formatRupiah(payload.refundAmount)})`,
+          isTunai: payload.paymentMethod === 'Tunai',
+        });
       } catch (err) {
         playTone('error');
         showToast(err instanceof Error ? err.message : 'Gagal mencatat retur.', 'error');
@@ -611,81 +541,52 @@ export default function App() {
         setIsSubmittingRefund(false);
       }
     },
-    [isSubmittingRefund, autoOpenDrawer, autoPrint, printerState.status, showToast]
+    [isSubmittingRefund, finishTransaction, showToast]
   );
 
   const handleSyncClick = useCallback(async () => {
-    if (!syncState.apiUrl) {
-      setIsSettingsOpen(true);
-      return;
-    }
     if (syncState.queue.length > 0) {
+      if (syncState.queue.every((q) => q.is_permanent_error)) {
+        setActiveTab('pesanan');
+        showToast('Periksa pesanan yang gagal sync di tab Pesanan.', 'error');
+        return;
+      }
       await syncEngine.flushQueue();
       showToast('Sinkronisasi pesanan selesai.');
     } else {
-      setIsSyncingMenu(true);
-      const res = await syncEngine.fetchMenu();
-      setProducts(res.products);
-      setIsSyncingMenu(false);
-      showToast(
-        res.source === 'live'
-          ? `Menu diperbarui (${res.products.length}).`
-          : 'Menggunakan cache menu lokal.'
-      );
+      await syncMenu({ notify: true });
     }
-  }, [syncState.apiUrl, syncState.queue.length, showToast]);
+  }, [syncState.queue, syncMenu, showToast]);
 
-  const handleRefreshOrders = useCallback(async () => {
-    try {
-      const res = await syncEngine.fetchOrders();
-      showToast(
-        res.source === 'live'
-          ? `Pesanan dimuat (${res.count})`
-          : 'Menampilkan cache pesanan lokal'
-      );
-    } catch (err) {
-      showToast(err instanceof Error ? err.message : 'Gagal memuat pesanan', 'error');
-    }
-  }, [showToast]);
+  const handleRefreshOrders = useCallback(
+    async (days?: number) => {
+      try {
+        const res = await syncEngine.fetchOrders(days);
+        showToast(
+          res.source === 'live'
+            ? `Pesanan dimuat (${res.count})`
+            : 'Menampilkan cache pesanan lokal'
+        );
+      } catch (err) {
+        showToast(err instanceof Error ? err.message : 'Gagal memuat pesanan', 'error');
+      }
+    },
+    [showToast]
+  );
 
-  const handleSyncStock = useCallback(async () => {
-    setIsSyncingMenu(true);
-    try {
-      const [menuRes] = await Promise.all([
-        syncEngine.fetchMenu(),
-        syncEngine.fetchOrders().catch(() => null),
-      ]);
-      setProducts(menuRes.products);
-      showToast(
-        menuRes.source === 'live'
-          ? `Stok sinkron (${menuRes.products.length} produk)`
-          : 'Menampilkan cache stok lokal',
-        menuRes.source === 'live' ? 'info' : 'error'
-      );
-    } finally {
-      setIsSyncingMenu(false);
-    }
-  }, [showToast]);
+  const handleLoadMoreOrders = useCallback(() => {
+    const nextDays = syncState.ordersDays >= 90 ? 0 : syncState.ordersDays + 30;
+    void handleRefreshOrders(nextDays);
+  }, [syncState.ordersDays, handleRefreshOrders]);
 
   const handleTabChange = useCallback((tab: ActiveTab) => {
     setActiveTab(tab);
-    if ((tab === 'pesanan' || tab === 'stok') && syncEngine.getApiUrl()) {
+    if (tab === 'pesanan' || tab === 'stok') {
       void syncEngine.fetchOrders().catch(() => {});
     }
   }, []);
 
-  const handleSyncMenu = useCallback(async () => {
-    setIsSyncingMenu(true);
-    const res = await syncEngine.fetchMenu();
-    setProducts(res.products);
-    setIsSyncingMenu(false);
-    showToast(
-      res.source === 'live'
-        ? `Menu sinkron (${res.products.length} produk).`
-        : 'Gagal ambil menu live, pakai cache lokal.',
-      res.source === 'live' ? 'info' : 'error'
-    );
-  }, [showToast]);
+  const refundModalInfo = refundTarget ? getRefundInfo(refundTarget, refundSummary) : null;
 
   const orderPanelProps = {
     items: orderItems,
@@ -704,10 +605,7 @@ export default function App() {
     paymentMethod,
     onPaymentChange: handlePaymentChange,
     photoBase64,
-    onPhotoCaptured: (b64: string, mime: string) => {
-      setPhotoBase64(b64);
-      setPhotoMime(mime);
-    },
+    onPhotoCaptured: setPhoto,
     onViewPhoto: () => setPhotoViewerUrl(photoBase64),
     onShowQris: () => setIsQrisModalOpen(true),
     hasQrisImage: Boolean(qrisImage),
@@ -736,8 +634,8 @@ export default function App() {
         isOnline={syncState.isOnline}
         isSyncing={syncState.isSyncing || isSyncingMenu || syncState.isLoadingOrders}
         hasSyncError={syncState.hasError}
+        lastSyncError={syncState.lastError}
         queueLength={syncState.queue.length}
-        hasApiUrl={Boolean(syncState.apiUrl)}
         onSyncClick={() => void handleSyncClick()}
         onOpenSettings={() => setIsSettingsOpen(true)}
         ordersCount={syncState.history.length}
@@ -753,7 +651,6 @@ export default function App() {
 
           {/* Right Panel: Category chips + Fast product grid */}
           <main className="flex-1 min-w-0 flex flex-col h-full overflow-hidden">
-            {/* Quiet Category Bar with muted 8px dots */}
             <div className="shrink-0 px-4 py-2.5 flex items-center gap-2 overflow-x-auto no-scrollbar bg-[#F5F5F2] border-b border-[rgba(17,24,23,0.08)]">
               <button
                 type="button"
@@ -773,9 +670,8 @@ export default function App() {
                   {products.length}
                 </span>
               </button>
-              {CATEGORIES.map((cat) => {
+              {visibleCategories.map((cat) => {
                 const count = categoryCounts[cat.key] || 0;
-                if (count === 0) return null;
                 const active = activeCategory === cat.key;
                 return (
                   <button
@@ -863,13 +759,20 @@ export default function App() {
       ) : activeTab === 'pesanan' ? (
         <OrdersView
           history={syncState.history}
+          refundSummary={refundSummary}
           productNameBySku={productNameBySku}
           searchQuery={searchQuery}
           isLoadingOrders={syncState.isLoadingOrders}
           isPrinterConnected={printerState.status === 'connected'}
+          ordersDays={syncState.ordersDays}
+          ordersHasMore={syncState.ordersHasMore}
           onRefreshOrders={() => void handleRefreshOrders()}
+          onLoadMoreOrders={handleLoadMoreOrders}
           onReprint={(order) => void handleReprint(order)}
           onRequestRefund={(order) => setRefundTarget(order)}
+          onRetryOrder={(id) => void syncEngine.retryOrder(id)}
+          onRetryOrderWithoutPhoto={(id) => void syncEngine.retryOrderWithoutPhoto(id)}
+          onDiscardQueuedOrder={(id) => void syncEngine.discardQueuedOrder(id)}
           onConnectPrinter={() => void handleConnectPrinter(false)}
           onViewPhoto={(url) => setPhotoViewerUrl(url)}
         />
@@ -878,7 +781,7 @@ export default function App() {
           entries={stockEntries}
           searchQuery={searchQuery}
           isSyncing={isSyncingMenu || syncState.isLoadingOrders}
-          onSyncAll={() => void handleSyncStock()}
+          onSyncAll={() => void syncMenu({ withOrders: true, notify: true })}
         />
       )}
 
@@ -888,19 +791,19 @@ export default function App() {
         onClose={() => setIsSettingsOpen(false)}
         apiUrl={syncState.apiUrl}
         onSaveApiUrl={(url) => {
-          void syncEngine
-            .setApiUrl(url)
-            .then(() => {
-              showToast('URL Apps Script disimpan');
-              void handleSyncMenu();
-            })
-            .catch((err) => {
-              showToast(err instanceof Error ? err.message : 'URL tidak valid', 'error');
-            });
+          try {
+            syncEngine.setApiUrl(url);
+            showToast('URL Apps Script disimpan');
+            void syncMenu({ notify: true });
+          } catch (err) {
+            showToast(err instanceof Error ? err.message : 'URL tidak valid', 'error');
+          }
         }}
-        onSyncMenu={() => void handleSyncMenu()}
+        onSyncMenu={() => void syncMenu({ notify: true })}
         isSyncingMenu={isSyncingMenu}
         productCount={products.length}
+        lastSyncError={syncState.lastError}
+        menuWarnings={syncState.menuWarnings}
         printerStatus={printerState.status}
         printerName={printerState.deviceName}
         printerError={printerState.lastError}
@@ -928,23 +831,87 @@ export default function App() {
 
       <CashChangeModal data={cashCalc} onClose={() => setCashCalc(null)} />
 
+      {/* Pre-Checkout Disconnected Printer Prompt */}
+      <Modal
+        isOpen={isPrinterPromptOpen}
+        onClose={() => setIsPrinterPromptOpen(false)}
+        title="Printer belum tersambung"
+        maxWidth="sm"
+        disableClose={printerState.status === 'connecting' || isSubmitting}
+      >
+        <div className="p-5 space-y-4">
+          <p className="text-[14px] leading-[1.45] text-[#525E5C]">
+            Printer Bluetooth belum tersambung. Sambungkan sekarang agar struk langsung tercetak
+            {paymentMethod === 'Tunai' && autoOpenDrawer
+              ? ' dan laci kasir terbuka otomatis.'
+              : '.'}
+          </p>
+
+          {printerState.lastError && (
+            <div className="text-[12px] text-[#B42318] bg-[#FDF2F2] border border-[#B42318]/15 rounded-lg px-3 py-2">
+              {printerState.lastError}
+            </div>
+          )}
+
+          <div className="flex flex-col gap-2">
+            <button
+              type="button"
+              disabled={printerState.status === 'connecting' || isSubmitting}
+              onClick={async () => {
+                const ok = await connectPrinter(false);
+                if (ok) {
+                  playTone('success');
+                  setIsPrinterPromptOpen(false);
+                  void submitOrderNow(false);
+                } else {
+                  playTone('error');
+                }
+              }}
+              className="tactile w-full h-12 rounded-[10px] bg-[#0066CC] active:bg-[#0052A3] text-white font-medium text-[15px] flex items-center justify-center gap-2 disabled:opacity-60"
+            >
+              <BluetoothConnected strokeWidth={1.7} className="w-4 h-4" aria-hidden="true" />
+              <span>
+                {printerState.status === 'connecting' ? 'Menyambungkan…' : 'Sambungkan & Cetak'}
+              </span>
+            </button>
+
+            <button
+              type="button"
+              disabled={printerState.status === 'connecting' || isSubmitting}
+              onClick={() => {
+                setIsPrinterPromptOpen(false);
+                void submitOrderNow(true);
+              }}
+              className="keycap w-full h-11 rounded-[10px] border border-[rgba(17,24,23,0.12)] bg-white text-[#141A19] text-[14px] font-medium"
+            >
+              Simpan Tanpa Cetak
+            </button>
+          </div>
+
+          <button
+            type="button"
+            disabled={printerState.status === 'connecting' || isSubmitting}
+            onClick={async () => {
+              const ok = await connectPrinter(true);
+              if (ok) {
+                playTone('success');
+                setIsPrinterPromptOpen(false);
+                void submitOrderNow(false);
+              } else {
+                playTone('error');
+              }
+            }}
+            className="tactile w-full text-center text-[12px] font-medium text-[#0A3D4A] hover:underline underline-offset-2"
+          >
+            Scan semua perangkat BLE
+          </button>
+        </div>
+      </Modal>
+
       <RefundModal
         order={refundTarget}
-        remainingTotal={(() => {
-          if (!refundTarget) return 0;
-          const key =
-            (refundTarget.ref_order && getRefundTargetKey(refundTarget.ref_order)) ||
-            getRefundTargetKey(refundTarget.receipt_no);
-          const already = key ? refundSummary.get(key)?.refundedAmount || 0 : 0;
-          return Math.max(0, refundTarget.net_total - already);
-        })()}
-        refundedQtyByKey={(() => {
-          if (!refundTarget) return undefined;
-          const key =
-            (refundTarget.ref_order && getRefundTargetKey(refundTarget.ref_order)) ||
-            getRefundTargetKey(refundTarget.receipt_no);
-          return key ? refundSummary.get(key)?.refundedQtyByKey : undefined;
-        })()}
+        remainingTotal={refundModalInfo?.remainingTotal ?? 0}
+        refundedQtyByKey={refundModalInfo?.refundedQtyByKey}
         productNameBySku={productNameBySku}
         productPriceBySku={productPriceBySku}
         isSubmitting={isSubmittingRefund}
@@ -953,36 +920,19 @@ export default function App() {
       />
 
       {/* QRIS Display Modal */}
-      {isQrisModalOpen && qrisImage && (
-        <div
-          className="fixed inset-0 z-50 bg-[#141A19]/50 flex items-center justify-center p-4"
-          onClick={() => setIsQrisModalOpen(false)}
-        >
-          <div
-            role="dialog"
-            aria-modal="true"
-            aria-label="QRIS Plastikaa"
-            className="bg-white rounded-2xl border border-[rgba(17,24,23,0.08)] p-4 max-w-sm w-full flex flex-col items-center gap-3 shadow-xl"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <div className="w-full flex items-center justify-between">
-              <span className="font-semibold text-[15px] text-[#141A19]">QRIS Plastikaa</span>
-              <button
-                type="button"
-                aria-label="Tutup QRIS"
-                onClick={() => setIsQrisModalOpen(false)}
-                className="tactile w-8 h-8 rounded-lg flex items-center justify-center text-[#525E5C] hover:bg-[#ECECE7]"
-              >
-                <X strokeWidth={1.6} className="w-4 h-4" />
-              </button>
-            </div>
-            <img src={qrisImage} alt="QRIS Plastikaa" className="w-full rounded-xl object-contain" />
-            <div className="num text-[22px] font-semibold tracking-[-0.02em] text-[#141A19]">
-              {formatRupiah(netTotal)}
-            </div>
+      <Modal
+        isOpen={isQrisModalOpen && Boolean(qrisImage)}
+        onClose={() => setIsQrisModalOpen(false)}
+        title="QRIS Plastikaa"
+        maxWidth="sm"
+      >
+        <div className="p-4 flex flex-col items-center gap-3">
+          <img src={qrisImage} alt="QRIS Plastikaa" className="w-full rounded-xl object-contain" />
+          <div className="num text-[22px] font-semibold tracking-[-0.02em] text-[#141A19]">
+            {formatRupiah(netTotal)}
           </div>
         </div>
-      )}
+      </Modal>
 
       {/* Photo Proof Viewer Modal */}
       {photoViewerUrl && photoViewerUrl.startsWith('data:image/') && (

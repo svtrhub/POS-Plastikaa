@@ -1,4 +1,4 @@
-const CACHE_NAME = 'plastikaa-pos-v5';
+const CACHE_NAME = 'plastikaa-pos-v6';
 const APP_SHELL = ['./', './index.html', './logo.png', './bnw-logo.png', './manifest.webmanifest'];
 
 self.addEventListener('install', (event) => {
@@ -23,6 +23,21 @@ self.addEventListener('activate', (event) => {
   self.clients.claim();
 });
 
+async function pruneOldAssets(cache, htmlText) {
+  try {
+    const keys = await cache.keys();
+    for (const req of keys) {
+      const pathname = new URL(req.url).pathname;
+      const assetMatch = pathname.match(/\/assets\/([^/]+)$/);
+      if (assetMatch && !htmlText.includes(assetMatch[1])) {
+        await cache.delete(req);
+      }
+    }
+  } catch {
+    // ignore cleanup errors
+  }
+}
+
 self.addEventListener('fetch', (event) => {
   const req = event.request;
   if (req.method !== 'GET') return;
@@ -34,15 +49,21 @@ self.addEventListener('fetch', (event) => {
       fetch(req)
         .then((res) => {
           const copy = res.clone();
+          const htmlCopy = res.clone();
           caches
             .open(CACHE_NAME)
-            .then((cache) => cache.put(req, copy))
+            .then(async (cache) => {
+              await cache.put(req, copy);
+              const text = await htmlCopy.text();
+              await pruneOldAssets(cache, text);
+            })
             .catch(() => {});
           return res;
         })
         .catch(() =>
           caches
-            .match('./index.html')
+            .match(req)
+            .then((matched) => matched || caches.match('./index.html'))
             .then((m) => m || Response.error())
             .catch(() => Response.error())
         )
