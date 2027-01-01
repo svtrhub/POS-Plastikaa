@@ -315,7 +315,7 @@ export const OrdersView: React.FC<OrdersViewProps> = ({
                 )}
 
                 <div className="flex items-center justify-end gap-2 pt-1">
-                  {!isRefund && remainingTotal > 0 && (
+                  {!isRefund && !order.is_local_pending && remainingTotal > 0 && (
                     <button
                       type="button"
                       onClick={() => onRequestRefund(order)}

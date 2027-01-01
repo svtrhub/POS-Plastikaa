@@ -737,8 +737,11 @@ function saveProofPhoto_(base64Data, mimeType, receiptNo) {
   const folder = existing.hasNext() ? existing.next() : parent.createFolder(PROOF_FOLDER_NAME);
 
   const safeReceipt = String(receiptNo || 'POS').replace(/[^a-zA-Z0-9_-]/g, '');
-  const stamp = Utilities.formatDate(new Date(), Session.getScriptTimeZone(), 'yyyyMMdd_HHmmss');
-  const fileName = stamp + '_' + safeReceipt + ext;
+  const fileName = safeReceipt + ext;
+  const existingFiles = folder.getFilesByName(fileName);
+  if (existingFiles.hasNext()) {
+    return existingFiles.next().getUrl();
+  }
   const blob = Utilities.newBlob(bytes, safeMime, fileName);
   const file = folder.createFile(blob);
   try {
