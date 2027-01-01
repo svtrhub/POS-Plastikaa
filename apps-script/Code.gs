@@ -741,7 +741,11 @@ function saveProofPhoto_(base64Data, mimeType, receiptNo) {
   const fileName = stamp + '_' + safeReceipt + ext;
   const blob = Utilities.newBlob(bytes, safeMime, fileName);
   const file = folder.createFile(blob);
-  file.setSharing(DriveApp.Access.ANYONE_WITH_LINK, DriveApp.Permission.VIEW);
+  try {
+    file.setSharing(DriveApp.Access.ANYONE_WITH_LINK, DriveApp.Permission.VIEW);
+  } catch (shareErr) {
+    // Abaikan bila folder induk sudah mewariskan izin anyoneWithLink (mis. writer)
+  }
   return file.getUrl();
 }
 
