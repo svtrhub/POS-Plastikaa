@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { ShoppingBag, X } from 'lucide-react';
 import { CATEGORIES } from './constants';
 import { Header, ActiveTab } from './components/Header';
+import { CashChangeData, CashChangeModal } from './components/CashChangeModal';
 import { InventoryView, StockProductEntry } from './components/InventoryView';
 import { OrderPanel, NumpadMode } from './components/OrderPanel';
 import { OrdersView } from './components/OrdersView';
@@ -79,6 +80,7 @@ export default function App() {
   const [autoOpenDrawer, setAutoOpenDrawer] = useState(true);
 
   const [isSettingsOpen, setIsSettingsOpen] = useState(false);
+  const [cashCalc, setCashCalc] = useState<CashChangeData | null>(null);
   const [qrisImage, setQrisImage] = useState('');
   const [isQrisModalOpen, setIsQrisModalOpen] = useState(false);
   const [photoViewerUrl, setPhotoViewerUrl] = useState('');
@@ -490,6 +492,10 @@ export default function App() {
             : 'Tersimpan offline (antre sync).'
         );
       }
+
+      if (paymentMethod === 'Tunai' && order.net_total > 0) {
+        setCashCalc({ receiptNo: order.receipt_no, total: order.net_total });
+      }
     } catch (err) {
       playTone('error');
       showToast(err instanceof Error ? err.message : 'Gagal menyimpan pesanan.', 'error');
@@ -825,6 +831,8 @@ export default function App() {
         }}
         onNotify={(msg, kind) => showToast(msg, kind)}
       />
+
+      <CashChangeModal data={cashCalc} onClose={() => setCashCalc(null)} />
 
       {/* QRIS Display Modal */}
       {isQrisModalOpen && qrisImage && (

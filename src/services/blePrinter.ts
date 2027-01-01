@@ -8,9 +8,10 @@ export const RECEIPT_WIDTH = 32;
 
 const CHUNK_SIZE = 20;
 const CHUNK_DELAY_MS = 15;
+const DRAWER_KICK_SETTLE_MS = 250;
 const ESC = 0x1b;
-// Pin 2 (0x00), t1=25 (50ms ON), t2=120 (240ms OFF) — gentle pulse for 9V RJ11 drawer
-export const CASH_DRAWER_KICK = new Uint8Array([ESC, 0x70, 0x00, 0x19, 0x78]);
+// Pin 2 (0x00), t1=50 (100ms ON), t2=250 (500ms OFF) — exact pulse proven on XP-58IIZ via LightBlue
+export const CASH_DRAWER_KICK = new Uint8Array([ESC, 0x70, 0x00, 0x32, 0xfa]);
 
 export type PrinterStatus = 'disconnected' | 'connecting' | 'connected';
 
@@ -160,15 +161,9 @@ export function formatReceiptLines(order: PrintableOrder): ReceiptLine[] {
   return lines;
 }
 
-export function formatReceipt58mm(
-  order: PrintableOrder,
-  options?: { openDrawer?: boolean }
-): Uint8Array {
+export function formatReceipt58mm(order: PrintableOrder): Uint8Array {
   const enc = new TextEncoder();
   const chunks: Uint8Array[] = [new Uint8Array([ESC, 0x40])]; // ESC @ init
-  if (options?.openDrawer) {
-    chunks.push(CASH_DRAWER_KICK);
-  }
 
   let lastAlign: 'left' | 'center' = 'left';
   let lastBold = false;
@@ -279,7 +274,9 @@ async function reconnectCurrentDevice(): Promise<MinimalBTCharacteristic> {
   return char;
 }
 
-export async function sendRawBytes(payload: Uint8Array): Promise<number> {
+async function withPrinterChar<T>(
+  fn: (char: MinimalBTCharacteristic) => Promise<T>
+): Promise<T> {
   if (isPrinting) {
     throw new Error('Sedang mencetak struk sebelumnya…');
   }
@@ -304,36 +301,77 @@ export async function sendRawBytes(payload: Uint8Array): Promise<number> {
     if (!char) {
       throw new Error('Printer belum terhubung.');
     }
-
-    const canNoResp =
-      typeof char.writeValueWithoutResponse === 'function' &&
-      Boolean(char.properties.writeWithoutResponse);
-
-    const t0 = performance.now();
-    for (let i = 0; i < payload.length; i += CHUNK_SIZE) {
-      const chunk = payload.slice(i, i + CHUNK_SIZE);
-      if (canNoResp && char.writeValueWithoutResponse) {
-        await char.writeValueWithoutResponse(chunk);
-      } else {
-        await char.writeValue(chunk);
-      }
-      await sleep(CHUNK_DELAY_MS);
-    }
-    return Math.round(performance.now() - t0);
+    return await fn(char);
   } finally {
     isPrinting = false;
   }
+}
+
+async function writeSinglePacket(
+  char: MinimalBTCharacteristic,
+  bytes: Uint8Array,
+  preferWithResponse = false
+): Promise<void> {
+  const canWithResp = Boolean(char.properties.write) && typeof char.writeValue === 'function';
+  const canNoResp =
+    typeof char.writeValueWithoutResponse === 'function' &&
+    Boolean(char.properties.writeWithoutResponse);
+
+  if (preferWithResponse && canWithResp) {
+    await char.writeValue(bytes);
+  } else if (canNoResp && char.writeValueWithoutResponse) {
+    await char.writeValueWithoutResponse(bytes);
+  } else {
+    await char.writeValue(bytes);
+  }
+}
+
+async function writeChunked(char: MinimalBTCharacteristic, payload: Uint8Array): Promise<void> {
+  const canNoResp =
+    typeof char.writeValueWithoutResponse === 'function' &&
+    Boolean(char.properties.writeWithoutResponse);
+
+  for (let i = 0; i < payload.length; i += CHUNK_SIZE) {
+    const chunk = payload.slice(i, i + CHUNK_SIZE);
+    if (canNoResp && char.writeValueWithoutResponse) {
+      await char.writeValueWithoutResponse(chunk);
+    } else {
+      await char.writeValue(chunk);
+    }
+    await sleep(CHUNK_DELAY_MS);
+  }
+}
+
+export async function sendRawBytes(payload: Uint8Array): Promise<number> {
+  return withPrinterChar(async (char) => {
+    const t0 = performance.now();
+    await writeChunked(char, payload);
+    return Math.round(performance.now() - t0);
+  });
 }
 
 export async function printOrderReceipt(
   order: PrintableOrder,
   options?: { openDrawer?: boolean }
 ): Promise<number> {
-  return sendRawBytes(formatReceipt58mm(order, options));
+  const receiptBytes = formatReceipt58mm(order);
+  return withPrinterChar(async (char) => {
+    const t0 = performance.now();
+    if (options?.openDrawer) {
+      await writeSinglePacket(char, CASH_DRAWER_KICK, true);
+      await sleep(DRAWER_KICK_SETTLE_MS);
+    }
+    await writeChunked(char, receiptBytes);
+    return Math.round(performance.now() - t0);
+  });
 }
 
 export async function openCashDrawer(): Promise<number> {
-  return sendRawBytes(CASH_DRAWER_KICK);
+  return withPrinterChar(async (char) => {
+    const t0 = performance.now();
+    await writeSinglePacket(char, CASH_DRAWER_KICK, true);
+    return Math.round(performance.now() - t0);
+  });
 }
 
 export async function printTestReceipt(): Promise<number> {
