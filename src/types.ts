@@ -10,6 +10,7 @@ export interface Product {
   category: string;
   unit: string;
   serverSold?: number;
+  lastOpnameDate?: string;
 }
 
 export interface IndexedProduct extends Product {

@@ -212,4 +212,62 @@ describe('apps-script/Code.gs parsers', () => {
       unit_price: 11000,
     });
   });
+
+  const normalizeMutasiTimestamp = ctx.normalizeMutasiTimestamp_ as (v: unknown) => string;
+  const parseMutasiType = ctx.parseMutasiType_ as (v: unknown) => string;
+  const computeSkuStock = ctx.computeSkuStockFromEvents_ as (
+    initial: number,
+    mutasi: Array<{ ts: string; rowIndex: number; type: string; qty: number }>,
+    orders: Array<{ ts: string; deltaSold: number }>
+  ) => { effectiveBase: number; sold: number; lastOpnameDate: string };
+
+  it('normalizes Mutasi Stok timestamps and transaction types', () => {
+    expect(normalizeMutasiTimestamp('2027-02-01')).toBe('2027-02-01 00:00:00');
+    expect(normalizeMutasiTimestamp('2027-02-01 14:30')).toBe('2027-02-01 14:30:00');
+    expect(normalizeMutasiTimestamp('01/02/2027 09:15')).toBe('2027-02-01 09:15:00');
+
+    expect(parseMutasiType('Stok Masuk')).toBe('plus');
+    expect(parseMutasiType('Penyesuaian (+)')).toBe('plus');
+    expect(parseMutasiType('Penyesuaian (-)')).toBe('minus');
+    expect(parseMutasiType('Stok Opname')).toBe('opname');
+  });
+
+  it('computes stock with Stok Masuk, Penyesuaian (-), and Stok Opname reset (L4)', () => {
+    // Without opname
+    const normal = computeSkuStock(
+      10,
+      [
+        { ts: '2027-01-05 09:00:00', rowIndex: 1, type: 'plus', qty: 20 },
+        { ts: '2027-01-06 09:00:00', rowIndex: 2, type: 'minus', qty: 2 },
+      ],
+      [
+        { ts: '2027-01-07 10:00:00', deltaSold: 5 },
+      ]
+    );
+    expect(normal).toEqual({ effectiveBase: 28, sold: 5, lastOpnameDate: '' });
+
+    // With opname resetting old sales + refund after opname
+    const afterOpname = computeSkuStock(
+      100,
+      [
+        { ts: '2027-01-10 08:00:00', rowIndex: 1, type: 'plus', qty: 50 },
+        { ts: '2027-02-01 00:00:00', rowIndex: 2, type: 'opname', qty: 18 },
+        { ts: '2027-02-02 09:00:00', rowIndex: 3, type: 'plus', qty: 10 },
+      ],
+      [
+        { ts: '2027-01-20 12:00:00', deltaSold: 80 }, // before opname -> ignored
+        { ts: '2027-02-03 10:00:00', deltaSold: 5 },
+        { ts: '2027-02-04 11:00:00', deltaSold: -2 }, // refund after opname
+      ]
+    );
+    expect(afterOpname).toEqual({ effectiveBase: 28, sold: 3, lastOpnameDate: '2027-02-01' });
+
+    // Opname to zero
+    const opnameZero = computeSkuStock(
+      25,
+      [{ ts: '2027-03-01 00:00:00', rowIndex: 1, type: 'opname', qty: 0 }],
+      [{ ts: '2027-02-15 10:00:00', deltaSold: 10 }]
+    );
+    expect(opnameZero).toEqual({ effectiveBase: 0, sold: 0, lastOpnameDate: '2027-03-01' });
+  });
 });

@@ -17,6 +17,7 @@
 
 const PRODUK_SHEET_ID = '1eUy2VNXD9MWZ11B-hUIH-dLLt91j7e-jQFVFsEKR8C4';
 const PRODUK_SHEET_NAME = 'Daftar Produk';
+const MUTASI_SHEET_NAME = 'Mutasi Stok';
 const PESANAN_SHEET_ID = '1g0oDYwxfY05KShL2G1SWUjhES2qYa7IUUOx_doDFi0g';
 const PESANAN_SHEET_NAME = 'Sheet1';
 const MAIN_FOLDER_ID = '1foMG0VsshpLGJqyj7HMR-HfHtWWJfgW5';
@@ -248,15 +249,136 @@ function findHeaderIndex_(headers, patterns, fallback) {
   return fallback;
 }
 
-function computeServerSoldBySku_() {
+function normalizeMutasiTimestamp_(val) {
+  if (val instanceof Date && !isNaN(val.getTime())) {
+    return Utilities.formatDate(val, Session.getScriptTimeZone(), 'yyyy-MM-dd HH:mm:ss');
+  }
+  const str = String(val == null ? '' : val).trim().replace(/^'/, '');
+  if (!str) return '';
+  // YYYY-MM-DD
+  if (/^\d{4}-\d{2}-\d{2}$/.test(str)) {
+    return str + ' 00:00:00';
+  }
+  // YYYY-MM-DD HH:mm
+  if (/^\d{4}-\d{2}-\d{2}[ T]\d{2}:\d{2}$/.test(str)) {
+    return str.replace('T', ' ') + ':00';
+  }
+  // YYYY-MM-DD HH:mm:ss
+  if (/^\d{4}-\d{2}-\d{2}[ T]\d{2}:\d{2}:\d{2}/.test(str)) {
+    return str.replace('T', ' ').slice(0, 19);
+  }
+  // DD/MM/YYYY [HH:mm[:ss]]
+  const idMatch = str.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})(?:\s+(\d{1,2}):(\d{2})(?::(\d{2}))?)?/);
+  if (idMatch) {
+    const pad = function (n) { return String(n).padStart(2, '0'); };
+    return (
+      idMatch[3] + '-' + pad(idMatch[2]) + '-' + pad(idMatch[1]) + ' ' +
+      pad(idMatch[4] || '0') + ':' + pad(idMatch[5] || '0') + ':' + pad(idMatch[6] || '0')
+    );
+  }
+  return str;
+}
+
+function parseMutasiType_(raw) {
+  const str = String(raw == null ? '' : raw).trim();
+  if (!str) return '';
+  if (/opname|fisik/i.test(str)) return 'opname';
+  if (/penyesuaian\s*\(-\)|kurang|keluar|rusak|hilang/i.test(str)) return 'minus';
+  if (/masuk|restock|penyesuaian\s*\(\+\)|tambah/i.test(str)) return 'plus';
+  return '';
+}
+
+function computeSkuStockFromEvents_(initialStock, mutasiEvents, orderEvents) {
+  const mutasi = (Array.isArray(mutasiEvents) ? mutasiEvents : []).slice().sort(function (a, b) {
+    const cmp = String(a.ts || '').localeCompare(String(b.ts || ''));
+    if (cmp !== 0) return cmp;
+    return (a.rowIndex || 0) - (b.rowIndex || 0);
+  });
+
+  let lastOpnameIdx = -1;
+  for (let i = 0; i < mutasi.length; i++) {
+    if (mutasi[i].type === 'opname') lastOpnameIdx = i;
+  }
+
+  let base = Math.max(0, Math.round(Number(initialStock || 0)));
+  let startIdx = 0;
+  let cutoffTs = '';
+  let lastOpnameDate = '';
+
+  if (lastOpnameIdx !== -1) {
+    const lastOpname = mutasi[lastOpnameIdx];
+    base = Math.max(0, Math.round(Number(lastOpname.qty || 0)));
+    startIdx = lastOpnameIdx + 1;
+    cutoffTs = String(lastOpname.ts || '');
+    lastOpnameDate = cutoffTs ? cutoffTs.slice(0, 10) : '';
+  }
+
+  for (let i = startIdx; i < mutasi.length; i++) {
+    const ev = mutasi[i];
+    const qty = Math.max(0, Math.round(Number(ev.qty || 0)));
+    if (ev.type === 'plus') base += qty;
+    else if (ev.type === 'minus') base -= qty;
+  }
+
+  let netSold = 0;
+  const orders = Array.isArray(orderEvents) ? orderEvents : [];
+  for (let i = 0; i < orders.length; i++) {
+    const ord = orders[i];
+    if (cutoffTs && (!ord.ts || String(ord.ts) < cutoffTs)) continue;
+    netSold += Number(ord.deltaSold || 0);
+  }
+
+  return {
+    effectiveBase: Math.max(0, base),
+    sold: Math.max(0, Math.round(netSold)),
+    lastOpnameDate: lastOpnameDate,
+  };
+}
+
+function readMutasiEventsBySku_() {
+  const ss = SpreadsheetApp.openById(PRODUK_SHEET_ID);
+  const sheet = ss.getSheetByName(MUTASI_SHEET_NAME);
+  const bySku = {};
+  if (!sheet) return bySku;
+
+  const lastRow = sheet.getLastRow();
+  if (lastRow < 2) return bySku;
+
+  const values = sheet.getRange(1, 1, lastRow, Math.max(6, sheet.getLastColumn())).getValues();
+  const headers = values[0];
+  const colDate = findHeaderIndex_(headers, ['tanggal', 'date', 'tgl'], 0);
+  const colSku = findHeaderIndex_(headers, ['sku', 'referensi'], 1);
+  const colType = findHeaderIndex_(headers, ['jenis', 'tipe', 'type'], 3);
+  const colQty = findHeaderIndex_(headers, ['jumlah', 'qty', 'kuantitas'], 4);
+
+  for (let i = 1; i < values.length; i++) {
+    const row = values[i];
+    const sku = String(row[colSku] == null ? '' : row[colSku]).trim().toUpperCase();
+    const type = parseMutasiType_(row[colType]);
+    if (!sku || !type) continue;
+
+    const qty = Math.round(Number(row[colQty] || 0));
+    if (isNaN(qty) || (type !== 'opname' && qty <= 0) || (type === 'opname' && qty < 0)) {
+      continue;
+    }
+
+    const ts = normalizeMutasiTimestamp_(row[colDate]);
+    if (!bySku[sku]) bySku[sku] = [];
+    bySku[sku].push({ ts: ts, rowIndex: i, type: type, qty: qty });
+  }
+  return bySku;
+}
+
+function computeServerOrderEventsBySku_() {
   const sheet = getPesananSheet_();
   const lastRow = sheet.getLastRow();
-  const sold = {};
-  if (lastRow < 2) return sold;
+  const bySku = {};
+  if (lastRow < 2) return bySku;
 
-  // Read cols A..F in one pass (A: ref, E: detail, F: total)
+  // Read cols A..F in one pass (A: ref, B: timestamp, E: detail, F: total)
   const values = sheet.getRange(2, 1, lastRow - 1, 6).getValues();
   let currentSign = 1;
+  let currentTs = '';
 
   for (let i = 0; i < values.length; i++) {
     const row = values[i];
@@ -265,6 +387,7 @@ function computeServerSoldBySku_() {
     if (refOrder) {
       const netTotal = parseSheetNumber_(row[5]);
       currentSign = netTotal < 0 || /^PENGEMBALIAN DANA/i.test(refOrder) ? -1 : 1;
+      currentTs = normalizeMutasiTimestamp_(row[1]);
     }
     if (!detailCell) continue;
     const subLines = detailCell.split(/\r?\n/);
@@ -272,15 +395,11 @@ function computeServerSoldBySku_() {
       const parsed = parseOrderDetailLine_(subLines[j]);
       if (!parsed || !parsed.sku) continue;
       const key = parsed.sku.trim().toUpperCase();
-      sold[key] = (sold[key] || 0) + currentSign * parsed.qty;
+      if (!bySku[key]) bySku[key] = [];
+      bySku[key].push({ ts: currentTs, deltaSold: currentSign * parsed.qty });
     }
   }
-
-  const keys = Object.keys(sold);
-  for (let k = 0; k < keys.length; k++) {
-    if (sold[keys[k]] < 0) sold[keys[k]] = 0;
-  }
-  return sold;
+  return bySku;
 }
 
 function readProducts_() {
@@ -315,7 +434,8 @@ function readProducts_() {
     warnings.push('SKU duplikat: ' + dupKeys[d] + ' (' + skuCounts[dupKeys[d]] + 'x)');
   }
 
-  const soldBySku = computeServerSoldBySku_();
+  const mutasiBySku = readMutasiEventsBySku_();
+  const orderEventsBySku = computeServerOrderEventsBySku_();
   const products = [];
 
   for (let i = 1; i < values.length; i++) {
@@ -324,7 +444,7 @@ function readProducts_() {
     const trackRaw = row[colTrack];
     const trackInventory =
       trackRaw === true || String(trackRaw || 'TRUE').trim().toUpperCase() !== 'FALSE';
-    const stock = Math.max(0, Math.round(Number(row[colStock] || 0)));
+    const initialStock = Math.max(0, Math.round(Number(row[colStock] || 0)));
     const price = Math.round(Number(row[colPrice] || 0));
     const sku = String(row[colSku] || '').trim();
     const desc = String(row[colDesc] || '').trim();
@@ -332,8 +452,14 @@ function readProducts_() {
 
     const skuUpper = sku.toUpperCase();
     const id = skuUpper && skuCounts[skuUpper] === 1 ? skuUpper : 'row-' + (i + 1);
-    const sold = skuUpper ? soldBySku[skuUpper] || 0 : 0;
-    const remaining = trackInventory ? Math.max(0, stock - sold) : stock;
+    const calc = computeSkuStockFromEvents_(
+      isNaN(initialStock) ? 0 : initialStock,
+      skuUpper ? mutasiBySku[skuUpper] : [],
+      skuUpper ? orderEventsBySku[skuUpper] : []
+    );
+    const remaining = trackInventory
+      ? Math.max(0, calc.effectiveBase - calc.sold)
+      : calc.effectiveBase;
 
     const catMatch = desc.match(/Kategori:\s*([^|]+)/i);
     const unitMatch = desc.match(/Satuan:\s*([^|]+)/i);
@@ -343,9 +469,10 @@ function readProducts_() {
       sku: sku,
       name: name,
       price: price,
-      stock: isNaN(stock) ? 0 : stock,
-      sold: sold,
-      remaining: isNaN(remaining) ? 0 : remaining,
+      stock: calc.effectiveBase,
+      sold: calc.sold,
+      remaining: remaining,
+      lastOpnameDate: calc.lastOpnameDate,
       trackInventory: trackInventory,
       category: catMatch ? catMatch[1].trim() : 'Lainnya',
       unit: unitMatch ? unitMatch[1].trim() : 'Pack',

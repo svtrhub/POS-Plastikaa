@@ -167,6 +167,14 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
 
                 <div className="flex items-center gap-4 shrink-0">
                   <div className="num text-[12px] text-[#889390] text-right hidden sm:block">
+                    {product.lastOpnameDate && (
+                      <>
+                        <span>
+                          Opname {product.lastOpnameDate.slice(8, 10)}/{product.lastOpnameDate.slice(5, 7)}
+                        </span>
+                        <span className="mx-1.5">·</span>
+                      </>
+                    )}
                     <span>Sheet {baseStock}</span>
                     <span className="mx-1.5">·</span>
                     <span>Terjual {soldQty}</span>

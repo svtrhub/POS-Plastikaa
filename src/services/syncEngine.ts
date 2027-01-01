@@ -101,7 +101,7 @@ function normalizeProducts(raw: unknown[]): Product[] {
 
   for (const item of raw) {
     if (!item || typeof item !== 'object') continue;
-    const p = item as Partial<Product> & { sold?: number };
+    const p = item as Partial<Product> & { sold?: number; lastOpnameDate?: string };
     const name = String(p.name || '').trim();
     const price = Math.round(Number(p.price || 0));
     if (!name || price <= 0) continue;
@@ -125,6 +125,7 @@ function normalizeProducts(raw: unknown[]): Product[] {
       category: String(p.category || 'Lainnya'),
       unit: String(p.unit || 'Pack'),
       serverSold,
+      lastOpnameDate: p.lastOpnameDate ? String(p.lastOpnameDate) : undefined,
     });
   }
   return out;
