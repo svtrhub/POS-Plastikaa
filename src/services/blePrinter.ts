@@ -9,6 +9,8 @@ export const RECEIPT_WIDTH = 32;
 const CHUNK_SIZE = 20;
 const CHUNK_DELAY_MS = 15;
 const ESC = 0x1b;
+// Pin 2 (0x00), t1=25 (50ms ON), t2=120 (240ms OFF) — gentle pulse for 9V RJ11 drawer
+export const CASH_DRAWER_KICK = new Uint8Array([ESC, 0x70, 0x00, 0x19, 0x78]);
 
 export type PrinterStatus = 'disconnected' | 'connecting' | 'connected';
 
@@ -158,9 +160,15 @@ export function formatReceiptLines(order: PrintableOrder): ReceiptLine[] {
   return lines;
 }
 
-export function formatReceipt58mm(order: PrintableOrder): Uint8Array {
+export function formatReceipt58mm(
+  order: PrintableOrder,
+  options?: { openDrawer?: boolean }
+): Uint8Array {
   const enc = new TextEncoder();
   const chunks: Uint8Array[] = [new Uint8Array([ESC, 0x40])]; // ESC @ init
+  if (options?.openDrawer) {
+    chunks.push(CASH_DRAWER_KICK);
+  }
 
   let lastAlign: 'left' | 'center' = 'left';
   let lastBold = false;
@@ -317,8 +325,15 @@ export async function sendRawBytes(payload: Uint8Array): Promise<number> {
   }
 }
 
-export async function printOrderReceipt(order: PrintableOrder): Promise<number> {
-  return sendRawBytes(formatReceipt58mm(order));
+export async function printOrderReceipt(
+  order: PrintableOrder,
+  options?: { openDrawer?: boolean }
+): Promise<number> {
+  return sendRawBytes(formatReceipt58mm(order, options));
+}
+
+export async function openCashDrawer(): Promise<number> {
+  return sendRawBytes(CASH_DRAWER_KICK);
 }
 
 export async function printTestReceipt(): Promise<number> {

@@ -10,6 +10,7 @@ import { SettingsModal } from './components/SettingsModal';
 import {
   connectPrinter,
   disconnectPrinter,
+  openCashDrawer,
   printOrderReceipt,
   printTestReceipt,
   PrinterStatus,
@@ -75,6 +76,7 @@ export default function App() {
     lastError: string;
   }>({ status: 'disconnected', deviceName: '', lastError: '' });
   const [autoPrint, setAutoPrint] = useState(true);
+  const [autoOpenDrawer, setAutoOpenDrawer] = useState(true);
 
   const [isSettingsOpen, setIsSettingsOpen] = useState(false);
   const [qrisImage, setQrisImage] = useState('');
@@ -96,11 +98,13 @@ export default function App() {
     const unsubSync = syncEngine.subscribe(setSyncState);
     const unsubPrinter = subscribePrinter(setPrinterState);
     void (async () => {
-      const [savedAutoPrint, savedQris] = await Promise.all([
+      const [savedAutoPrint, savedAutoDrawer, savedQris] = await Promise.all([
         getConfigValue<boolean>('autoPrint'),
+        getConfigValue<boolean>('autoOpenDrawer'),
         getConfigValue<string>('qrisImage'),
       ]);
       if (savedAutoPrint !== null) setAutoPrint(savedAutoPrint);
+      if (savedAutoDrawer !== null) setAutoOpenDrawer(savedAutoDrawer);
       if (savedQris) setQrisImage(savedQris);
     })();
     if (syncEngine.getApiUrl()) {
@@ -385,6 +389,17 @@ export default function App() {
     }
   }, [showToast]);
 
+  const handleOpenDrawer = useCallback(async () => {
+    try {
+      await openCashDrawer();
+      playTone('success');
+      showToast('Laci kasir dibuka');
+    } catch (err) {
+      playTone('error');
+      showToast(err instanceof Error ? err.message : 'Gagal buka laci', 'error');
+    }
+  }, [showToast]);
+
   const handleReprint = useCallback(
     async (order: SalesHistoryItem) => {
       try {
@@ -398,7 +413,7 @@ export default function App() {
             };
           }),
         };
-        const ms = await printOrderReceipt(canonicalOrder);
+        const ms = await printOrderReceipt(canonicalOrder, { openDrawer: false });
         playTone('success');
         showToast(`Cetak ulang selesai (${ms} ms).`);
       } catch (err) {
@@ -439,14 +454,34 @@ export default function App() {
       handleClearCart();
       setIsMobileCartOpen(false);
 
-      if (autoPrint && printerState.status === 'connected') {
-        try {
-          const ms = await printOrderReceipt(order);
-          showToast(`Tersimpan & tercetak (${ms} ms).`);
-        } catch {
-          showToast('Tersimpan, cetak gagal.', 'error', 'Cetak Ulang', () => {
-            void handleReprint(saved);
-          });
+      const shouldKick = paymentMethod === 'Tunai' && autoOpenDrawer;
+      if (printerState.status === 'connected') {
+        if (autoPrint) {
+          try {
+            const ms = await printOrderReceipt(order, { openDrawer: shouldKick });
+            showToast(
+              shouldKick
+                ? `Tersimpan, laci dibuka & tercetak (${ms} ms)`
+                : `Tersimpan & tercetak (${ms} ms)`
+            );
+          } catch {
+            showToast('Tersimpan, cetak gagal.', 'error', 'Cetak Ulang', () => {
+              void handleReprint(saved);
+            });
+          }
+        } else if (shouldKick) {
+          try {
+            await openCashDrawer();
+            showToast('Tersimpan & laci dibuka');
+          } catch {
+            showToast('Tersimpan, gagal buka laci', 'error');
+          }
+        } else {
+          showToast(
+            syncState.isOnline && syncState.apiUrl
+              ? 'Pesanan tersimpan.'
+              : 'Tersimpan offline (antre sync).'
+          );
         }
       } else {
         showToast(
@@ -471,6 +506,7 @@ export default function App() {
     grossTotal,
     netTotal,
     autoPrint,
+    autoOpenDrawer,
     printerState.status,
     syncState.isOnline,
     syncState.apiUrl,
@@ -771,10 +807,16 @@ export default function App() {
         onConnectPrinter={(fallbackAll) => void handleConnectPrinter(fallbackAll)}
         onDisconnectPrinter={() => void disconnectPrinter()}
         onTestPrint={() => void handleTestPrint()}
+        onOpenDrawer={() => void handleOpenDrawer()}
         autoPrint={autoPrint}
         onToggleAutoPrint={(val) => {
           setAutoPrint(val);
           void setConfigValue('autoPrint', val);
+        }}
+        autoOpenDrawer={autoOpenDrawer}
+        onToggleAutoOpenDrawer={(val) => {
+          setAutoOpenDrawer(val);
+          void setConfigValue('autoOpenDrawer', val);
         }}
         qrisImage={qrisImage}
         onSaveQrisImage={(dataUrl) => {

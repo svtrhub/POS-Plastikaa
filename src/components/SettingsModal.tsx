@@ -3,6 +3,7 @@ import {
   Bluetooth,
   BluetoothConnected,
   ExternalLink,
+  Inbox,
   Printer,
   QrCode,
   RefreshCw,
@@ -27,8 +28,11 @@ interface SettingsModalProps {
   onConnectPrinter: (fallbackAll: boolean) => void;
   onDisconnectPrinter: () => void;
   onTestPrint: () => void;
+  onOpenDrawer: () => void;
   autoPrint: boolean;
   onToggleAutoPrint: (val: boolean) => void;
+  autoOpenDrawer: boolean;
+  onToggleAutoOpenDrawer: (val: boolean) => void;
   qrisImage: string;
   onSaveQrisImage: (dataUrl: string) => void;
   onNotify: (msg: string, kind?: 'info' | 'error') => void;
@@ -48,8 +52,11 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   onConnectPrinter,
   onDisconnectPrinter,
   onTestPrint,
+  onOpenDrawer,
   autoPrint,
   onToggleAutoPrint,
+  autoOpenDrawer,
+  onToggleAutoOpenDrawer,
   qrisImage,
   onSaveQrisImage,
   onNotify,
@@ -174,6 +181,20 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
               </button>
             </div>
 
+            <button
+              type="button"
+              disabled={!isConnected}
+              onClick={onOpenDrawer}
+              className={`keycap w-full h-9 rounded-lg border text-[13px] font-medium flex items-center justify-center gap-2 ${
+                isConnected
+                  ? 'bg-white border-[rgba(17,24,23,0.12)] text-[#141A19]'
+                  : 'bg-[#ECECE7] border-transparent text-[#889390] cursor-not-allowed shadow-none'
+              }`}
+            >
+              <Inbox strokeWidth={1.6} className="w-4 h-4" aria-hidden="true" />
+              <span>Buka laci kasir</span>
+            </button>
+
             <div className="flex items-center justify-between gap-2 pt-0.5">
               <button
                 type="button"
@@ -193,15 +214,26 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
               </a>
             </div>
 
-            <label className="flex items-center justify-between pt-1 cursor-pointer">
-              <span className="text-[13px] text-[#525E5C]">Auto-print saat checkout</span>
-              <input
-                type="checkbox"
-                checked={autoPrint}
-                onChange={(e) => onToggleAutoPrint(e.target.checked)}
-                className="w-4 h-4 accent-[#0A3D4A]"
-              />
-            </label>
+            <div className="space-y-2 pt-1">
+              <label className="flex items-center justify-between cursor-pointer">
+                <span className="text-[13px] text-[#525E5C]">Auto-print saat checkout</span>
+                <input
+                  type="checkbox"
+                  checked={autoPrint}
+                  onChange={(e) => onToggleAutoPrint(e.target.checked)}
+                  className="w-4 h-4 accent-[#0A3D4A]"
+                />
+              </label>
+              <label className="flex items-center justify-between cursor-pointer">
+                <span className="text-[13px] text-[#525E5C]">Buka laci otomatis (Tunai)</span>
+                <input
+                  type="checkbox"
+                  checked={autoOpenDrawer}
+                  onChange={(e) => onToggleAutoOpenDrawer(e.target.checked)}
+                  className="w-4 h-4 accent-[#0A3D4A]"
+                />
+              </label>
+            </div>
           </section>
 
           <hr className="border-[rgba(17,24,23,0.08)]" />
