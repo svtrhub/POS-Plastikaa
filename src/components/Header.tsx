@@ -44,29 +44,29 @@ export const Header: React.FC<HeaderProps> = ({
   const isConnected = printerStatus === 'connected';
   const isConnecting = printerStatus === 'connecting';
 
-  const printerDotColor = isConnected
-    ? '#1B6B52'
+  const printerBtnClass = isConnected
+    ? 'bg-[#0066CC] active:bg-[#0052A3] text-white'
     : isConnecting
-      ? '#0A3D4A'
-      : '#889390';
+      ? 'bg-[#DBEAFE] text-[#0057D8]'
+      : 'bg-[#E4E4DF] text-[#525E5C] hover:bg-[#DADAD4]';
 
-  let syncText = 'Tersinkron';
-  let syncDotColor = '#1B6B52';
+  let syncText = 'TERSINKRON';
+  let syncBtnClass = 'bg-[#1B6B52] active:bg-[#14533F] text-white';
   if (!isOnline) {
-    syncText = queueLength > 0 ? `Offline (${queueLength})` : 'Offline';
-    syncDotColor = '#889390';
+    syncText = queueLength > 0 ? `OFFLINE (${queueLength})` : 'OFFLINE';
+    syncBtnClass = 'bg-[#DC2626] active:bg-[#B91C1C] text-white';
   } else if (!hasApiUrl) {
-    syncText = queueLength > 0 ? `Set URL (${queueLength})` : 'Set URL';
-    syncDotColor = '#A86424';
+    syncText = queueLength > 0 ? `NO URL (${queueLength})` : 'NO URL';
+    syncBtnClass = 'bg-[#DC2626] active:bg-[#B91C1C] text-white';
   } else if (hasSyncError) {
-    syncText = `Retry (${queueLength})`;
-    syncDotColor = '#B42318';
+    syncText = `RETRY (${queueLength})`;
+    syncBtnClass = 'bg-[#DC2626] active:bg-[#B91C1C] text-white';
   } else if (isSyncing) {
-    syncText = queueLength > 0 ? `Sync (${queueLength})…` : 'Sync…';
-    syncDotColor = '#0A3D4A';
+    syncText = queueLength > 0 ? `SYNC (${queueLength})…` : 'SYNC…';
+    syncBtnClass = 'bg-[#1B6B52] active:bg-[#14533F] text-white';
   } else if (queueLength > 0) {
-    syncText = `Antre (${queueLength})`;
-    syncDotColor = '#0A3D4A';
+    syncText = `ANTRE (${queueLength})`;
+    syncBtnClass = 'bg-[#1B6B52] active:bg-[#14533F] text-white';
   }
 
   const searchPlaceholder =
@@ -162,45 +162,30 @@ export const Header: React.FC<HeaderProps> = ({
           )}
         </div>
 
-        {/* Quiet status controls */}
-        <div className="flex items-center gap-1 shrink-0">
+        {/* Boxy solid-state status buttons (no dots) */}
+        <div className="flex items-center gap-1.5 shrink-0">
           <button
             type="button"
             onClick={onPrinterClick}
-            className="tactile h-9 px-2.5 rounded-lg hover:bg-[#ECECE7] text-[13px] font-medium text-[#141A19] flex items-center gap-2"
-            title={isConnected ? `Terhubung: ${printerName}` : 'Hubungkan Printer BLE RPP02N'}
+            className={`tactile h-9 px-2.5 rounded-lg text-[11px] font-semibold tracking-[0.03em] flex items-center justify-center gap-1.5 whitespace-nowrap ${printerBtnClass}`}
+            title={isConnected ? `Terhubung: ${printerName || 'RPP02N'}` : 'Hubungkan Printer BLE'}
           >
-            {isConnecting ? (
-              <Loader2 strokeWidth={1.6} className="w-4 h-4 animate-spin text-[#0A3D4A]" />
-            ) : (
-              <span
-                aria-hidden="true"
-                className="w-1.5 h-1.5 rounded-full shrink-0"
-                style={{ backgroundColor: printerDotColor }}
-              />
+            {isConnecting && (
+              <Loader2 strokeWidth={1.8} className="w-3.5 h-3.5 animate-spin shrink-0" aria-hidden="true" />
             )}
-            <span className="hidden md:inline">
-              {isConnected ? printerName || 'RPP02N' : isConnecting ? 'Konek…' : 'RPP02N'}
-            </span>
+            <span>{isConnecting ? 'KONEK…' : 'PRINTER'}</span>
           </button>
 
           <button
             type="button"
             onClick={onSyncClick}
-            className="tactile h-9 px-2.5 rounded-lg hover:bg-[#ECECE7] text-[13px] font-medium text-[#525E5C] flex items-center gap-2 num"
+            className={`tactile h-9 px-2.5 rounded-lg text-[11px] font-semibold tracking-[0.03em] flex items-center justify-center gap-1.5 num whitespace-nowrap ${syncBtnClass}`}
             title="Ketuk untuk sinkronisasi"
           >
-            {isSyncing ? (
-              <Loader2 strokeWidth={1.6} className="w-4 h-4 animate-spin text-[#0A3D4A]" />
-            ) : (
-              <span
-                aria-hidden="true"
-                className="w-1.5 h-1.5 rounded-full shrink-0"
-                style={{ backgroundColor: syncDotColor }}
-              />
+            {isSyncing && (
+              <Loader2 strokeWidth={1.8} className="w-3.5 h-3.5 animate-spin shrink-0" aria-hidden="true" />
             )}
-            <span className="hidden lg:inline">{syncText}</span>
-            {queueLength > 0 && <span className="lg:hidden font-mono text-[12px]">{queueLength}</span>}
+            <span>{syncText}</span>
           </button>
 
           <button
