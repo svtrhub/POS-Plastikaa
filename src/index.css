@@ -84,7 +84,7 @@ body,
 
 .product-card-perf {
   content-visibility: auto;
-  contain-intrinsic-size: 108px;
+  contain-intrinsic-size: 128px;
 }
 
 .scroll-pane {

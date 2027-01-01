@@ -1,4 +1,4 @@
-const CACHE_NAME = 'plastikaa-pos-v4';
+const CACHE_NAME = 'plastikaa-pos-v5';
 const APP_SHELL = ['./', './index.html', './logo.png', './bnw-logo.png', './manifest.webmanifest'];
 
 self.addEventListener('install', (event) => {

@@ -753,12 +753,12 @@ export default function App() {
 
           {/* Right Panel: Category chips + Fast product grid */}
           <main className="flex-1 min-w-0 flex flex-col h-full overflow-hidden">
-            {/* Quiet Category Bar with muted 6px dots */}
+            {/* Quiet Category Bar with muted 8px dots */}
             <div className="shrink-0 px-4 py-2.5 flex items-center gap-2 overflow-x-auto no-scrollbar bg-[#F5F5F2] border-b border-[rgba(17,24,23,0.08)]">
               <button
                 type="button"
                 onClick={() => setActiveCategory('ALL')}
-                className={`tactile h-9 px-3 rounded-lg text-[13px] font-medium shrink-0 border flex items-center gap-2 ${
+                className={`tactile h-10 px-3.5 rounded-lg text-[13.5px] font-medium shrink-0 border flex items-center gap-2 ${
                   activeCategory === 'ALL'
                     ? 'bg-[#0A3D4A] text-white border-[#0A3D4A]'
                     : 'bg-white text-[#141A19] border-[rgba(17,24,23,0.08)] hover:border-[rgba(17,24,23,0.16)]'
@@ -782,7 +782,7 @@ export default function App() {
                     key={cat.key}
                     type="button"
                     onClick={() => setActiveCategory(cat.key)}
-                    className={`tactile h-9 px-3 rounded-lg text-[13px] font-medium shrink-0 border flex items-center gap-2 ${
+                    className={`tactile h-10 px-3.5 rounded-lg text-[13.5px] font-medium shrink-0 border flex items-center gap-2 ${
                       active
                         ? 'bg-[#0A3D4A] text-white border-[#0A3D4A]'
                         : 'bg-white text-[#141A19] border-[rgba(17,24,23,0.08)] hover:border-[rgba(17,24,23,0.16)]'
@@ -790,7 +790,7 @@ export default function App() {
                   >
                     <span
                       aria-hidden="true"
-                      className="w-1.5 h-1.5 rounded-full shrink-0"
+                      className="w-2 h-2 rounded-full shrink-0"
                       style={{ backgroundColor: active ? '#FFFFFF' : cat.color }}
                     />
                     <span>{cat.label}</span>
@@ -807,13 +807,13 @@ export default function App() {
             </div>
 
             {/* Product Grid */}
-            <div className="flex-1 min-h-0 scroll-pane p-3 sm:p-4 pb-24 md:pb-4">
+            <div className="flex-1 min-h-0 scroll-pane p-3.5 sm:p-4 pb-24 md:pb-4">
               {filteredProducts.length === 0 ? (
                 <div className="h-40 flex items-center justify-center text-[#889390] text-[14px]">
                   Produk tidak ditemukan
                 </div>
               ) : (
-                <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 gap-2.5">
+                <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-3 xl:grid-cols-4 gap-3">
                   {filteredProducts.map((product) => (
                     <ProductCard
                       key={product.id}
