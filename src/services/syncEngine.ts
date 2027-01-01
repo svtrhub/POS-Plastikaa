@@ -102,18 +102,36 @@ function mergeOrders(
   localHistory: SalesHistoryItem[],
   remoteOrders: SalesHistoryItem[]
 ): SalesHistoryItem[] {
-  const byKey = new Map<string, SalesHistoryItem>();
+  const byId = new Map<string, SalesHistoryItem>();
+  const receiptCounts = new Map<string, number>();
 
   for (const r of remoteOrders) {
-    const key = r.receipt_no || r.ref_order || r.order_id;
-    byKey.set(key, { ...r, source: 'sheet', is_local_pending: false });
+    if (r.receipt_no) {
+      receiptCounts.set(r.receipt_no, (receiptCounts.get(r.receipt_no) || 0) + 1);
+    }
+  }
+
+  const remoteKeyByRef = new Map<string, string>();
+  const remoteKeyByUniqueReceipt = new Map<string, string>();
+
+  for (const r of remoteOrders) {
+    byId.set(r.order_id, { ...r, source: 'sheet', is_local_pending: false });
+    if (r.ref_order) {
+      remoteKeyByRef.set(r.ref_order, r.order_id);
+    }
+    if (r.receipt_no && receiptCounts.get(r.receipt_no) === 1) {
+      remoteKeyByUniqueReceipt.set(r.receipt_no, r.order_id);
+    }
   }
 
   for (const l of localHistory) {
-    const key = l.receipt_no || l.ref_order || l.order_id;
-    const existing = byKey.get(key);
-    if (existing) {
-      byKey.set(key, {
+    const matchedId =
+      (l.ref_order ? remoteKeyByRef.get(l.ref_order) : undefined) ||
+      (l.receipt_no ? remoteKeyByUniqueReceipt.get(l.receipt_no) : undefined);
+
+    if (matchedId) {
+      const existing = byId.get(matchedId)!;
+      byId.set(matchedId, {
         ...existing,
         // Keep local richer details (per-item prices & base64 thumbnail) when available
         items: l.items.some((i) => i.unit_price > 0) ? l.items : existing.items,
@@ -123,11 +141,11 @@ function mergeOrders(
         is_local_pending: false,
       });
     } else {
-      byKey.set(key, { ...l, source: l.source || 'local' });
+      byId.set(l.order_id, { ...l, source: l.source || 'local' });
     }
   }
 
-  return Array.from(byKey.values()).sort((a, b) =>
+  return Array.from(byId.values()).sort((a, b) =>
     String(b.timestamp || '').localeCompare(String(a.timestamp || ''))
   );
 }
