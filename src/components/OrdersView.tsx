@@ -1,7 +1,12 @@
 import React, { useMemo, useState } from 'react';
-import { ExternalLink, Eye, Printer, RefreshCw } from 'lucide-react';
+import { ExternalLink, Eye, Printer, RefreshCw, RotateCcw } from 'lucide-react';
 import { SalesHistoryItem } from '../types';
 import { formatDisplayDateTime, formatRupiah } from '../utils/format';
+import {
+  computeRefundSummary,
+  getRefundTargetKey,
+  isRefundOrder,
+} from './RefundModal';
 
 interface OrdersViewProps {
   history: SalesHistoryItem[];
@@ -11,11 +16,12 @@ interface OrdersViewProps {
   isPrinterConnected: boolean;
   onRefreshOrders: () => void;
   onReprint: (order: SalesHistoryItem) => void;
+  onRequestRefund: (order: SalesHistoryItem) => void;
   onConnectPrinter: () => void;
   onViewPhoto: (url: string) => void;
 }
 
-type PaymentFilter = 'ALL' | 'Tunai' | 'QRIS';
+type PaymentFilter = 'ALL' | 'Tunai' | 'QRIS' | 'Retur';
 
 export const OrdersView: React.FC<OrdersViewProps> = ({
   history,
@@ -25,6 +31,7 @@ export const OrdersView: React.FC<OrdersViewProps> = ({
   isPrinterConnected,
   onRefreshOrders,
   onReprint,
+  onRequestRefund,
   onConnectPrinter,
   onViewPhoto,
 }) => {
@@ -35,10 +42,16 @@ export const OrdersView: React.FC<OrdersViewProps> = ({
     return (key && productNameBySku.get(key)) || fallback;
   };
 
+  const refundSummary = useMemo(() => computeRefundSummary(history), [history]);
+
   const filteredOrders = useMemo(() => {
     const tokens = searchQuery.trim().toLowerCase().split(/\s+/).filter(Boolean);
     return history.filter((order) => {
-      if (paymentFilter !== 'ALL' && order.payment_method !== paymentFilter) return false;
+      if (paymentFilter === 'Retur') {
+        if (!isRefundOrder(order)) return false;
+      } else if (paymentFilter !== 'ALL' && order.payment_method !== paymentFilter) {
+        return false;
+      }
       if (tokens.length === 0) return true;
       const hay = [
         order.ref_order || '',
@@ -93,7 +106,7 @@ export const OrdersView: React.FC<OrdersViewProps> = ({
       {/* Filter & refresh toolbar */}
       <div className="flex items-center justify-between gap-2 mb-3 flex-wrap">
         <div className="flex items-center gap-1.5">
-          {(['ALL', 'Tunai', 'QRIS'] as PaymentFilter[]).map((key) => {
+          {(['ALL', 'Tunai', 'QRIS', 'Retur'] as PaymentFilter[]).map((key) => {
             const active = paymentFilter === key;
             const label = key === 'ALL' ? 'Semua' : key;
             return (
@@ -145,7 +158,15 @@ export const OrdersView: React.FC<OrdersViewProps> = ({
             const statusLabel = order.is_local_pending
               ? 'Antre'
               : order.status || 'Lunas';
-            const isRefund = order.net_total < 0;
+            const isRefund = isRefundOrder(order);
+            const targetKey =
+              (order.ref_order && getRefundTargetKey(order.ref_order)) ||
+              getRefundTargetKey(order.receipt_no);
+            const summary = !isRefund && targetKey ? refundSummary.get(targetKey) : undefined;
+            const refundedAmount = summary?.refundedAmount || 0;
+            const remainingTotal = Math.max(0, order.net_total - refundedAmount);
+            const isFullyRefunded = !isRefund && order.net_total > 0 && remainingTotal <= 0;
+            const isPartiallyRefunded = !isRefund && refundedAmount > 0 && remainingTotal > 0;
 
             return (
               <div
@@ -169,6 +190,21 @@ export const OrdersView: React.FC<OrdersViewProps> = ({
                         />
                         {statusLabel}
                       </span>
+                      {isRefund && (
+                        <span className="text-[11px] font-medium px-2 py-0.5 rounded-md bg-[#FDF2F2] text-[#B42318] border border-[#B42318]/15">
+                          Retur
+                        </span>
+                      )}
+                      {isFullyRefunded && (
+                        <span className="text-[11px] font-medium px-2 py-0.5 rounded-md bg-[#ECECE7] text-[#525E5C]">
+                          Diretur
+                        </span>
+                      )}
+                      {isPartiallyRefunded && (
+                        <span className="text-[11px] font-medium px-2 py-0.5 rounded-md bg-[#FDF6EC] text-[#A86424] border border-[#A86424]/20">
+                          Retur sebagian
+                        </span>
+                      )}
                     </div>
                     <div className="font-mono num text-[12px] text-[#889390] mt-1">
                       {formatDisplayDateTime(order.timestamp)}
@@ -217,8 +253,19 @@ export const OrdersView: React.FC<OrdersViewProps> = ({
                   </div>
                 )}
 
-                <div className="flex items-center justify-end gap-2 pt-1">
-                  {localPhoto ? (
+                  <div className="flex items-center justify-end gap-2 pt-1">
+                    {!isRefund && remainingTotal > 0 && (
+                      <button
+                        type="button"
+                        onClick={() => onRequestRefund(order)}
+                        className="keycap h-8 px-3 rounded-lg border border-[#B42318]/20 bg-white text-[#B42318] text-[12px] font-medium flex items-center gap-1.5"
+                      >
+                        <RotateCcw strokeWidth={1.6} className="w-3.5 h-3.5" aria-hidden="true" />
+                        <span>Retur</span>
+                      </button>
+                    )}
+
+                    {localPhoto ? (
                     <button
                       type="button"
                       onClick={() => onViewPhoto(localPhoto)}

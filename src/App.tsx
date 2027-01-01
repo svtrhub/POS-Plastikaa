@@ -7,6 +7,12 @@ import { InventoryView, StockProductEntry } from './components/InventoryView';
 import { OrderPanel, NumpadMode } from './components/OrderPanel';
 import { OrdersView } from './components/OrdersView';
 import { ProductCard } from './components/ProductCard';
+import {
+  computeRefundSummary,
+  getRefundTargetKey,
+  RefundModal,
+  RefundSubmitPayload,
+} from './components/RefundModal';
 import { SettingsModal } from './components/SettingsModal';
 import {
   connectPrinter,
@@ -32,6 +38,7 @@ import {
   formatTimestampNow,
   generateOrderId,
   generateReceiptNo,
+  generateRefundReceiptNo,
 } from './utils/format';
 import { playTone } from './utils/sound';
 
@@ -81,6 +88,8 @@ export default function App() {
 
   const [isSettingsOpen, setIsSettingsOpen] = useState(false);
   const [cashCalc, setCashCalc] = useState<CashChangeData | null>(null);
+  const [refundTarget, setRefundTarget] = useState<SalesHistoryItem | null>(null);
+  const [isSubmittingRefund, setIsSubmittingRefund] = useState(false);
   const [qrisImage, setQrisImage] = useState('');
   const [isQrisModalOpen, setIsQrisModalOpen] = useState(false);
   const [photoViewerUrl, setPhotoViewerUrl] = useState('');
@@ -139,6 +148,20 @@ export default function App() {
     }
     return map;
   }, [products]);
+
+  const productPriceBySku = useMemo(() => {
+    const map = new Map<string, number>();
+    for (const p of products) {
+      const k = p.sku.trim().toUpperCase();
+      if (k && p.price > 0) map.set(k, p.price);
+    }
+    return map;
+  }, [products]);
+
+  const refundSummary = useMemo(
+    () => computeRefundSummary(syncState.history),
+    [syncState.history]
+  );
 
   // Compute net sold quantity per SKU from ALL orders (Sheet + local pending; refunds cancel sales)
   const soldBySku = useMemo(() => {
@@ -521,6 +544,76 @@ export default function App() {
     showToast,
   ]);
 
+  const handleSubmitRefund = useCallback(
+    async (payload: RefundSubmitPayload) => {
+      if (isSubmittingRefund) return;
+      setIsSubmittingRefund(true);
+      try {
+        const now = new Date();
+        const baseRef = payload.order.ref_order || payload.order.receipt_no;
+        const refundOrder: QueuedOrder = {
+          action: 'submitRefund',
+          order_id: generateOrderId(now),
+          receipt_no: generateRefundReceiptNo(now),
+          ref_order: `PENGEMBALIAN DANA ${baseRef}`,
+          original_ref_order: payload.order.ref_order || '',
+          original_receipt_no: payload.order.receipt_no,
+          timestamp: formatTimestampNow(now),
+          payment_method: payload.paymentMethod,
+          discount_total: 0,
+          gross_total: -payload.refundAmount,
+          net_total: -payload.refundAmount,
+          items: payload.items,
+          photo_base64: '',
+          photo_mime: '',
+        };
+
+        await syncEngine.enqueueOrder(refundOrder);
+        setRefundTarget(null);
+        playTone('success');
+
+        const shouldKick = payload.paymentMethod === 'Tunai' && autoOpenDrawer;
+        if (printerState.status === 'connected') {
+          if (autoPrint) {
+            try {
+              const ms = await printOrderReceipt(refundOrder, { openDrawer: shouldKick });
+              showToast(
+                shouldKick
+                  ? `Retur dicatat (-${formatRupiah(payload.refundAmount)}), laci dibuka & tercetak (${ms} ms)`
+                  : `Retur dicatat (-${formatRupiah(payload.refundAmount)}) & tercetak (${ms} ms)`
+              );
+            } catch {
+              showToast(
+                `Retur dicatat (-${formatRupiah(payload.refundAmount)}), cetak gagal.`,
+                'error'
+              );
+            }
+          } else if (shouldKick) {
+            try {
+              await openCashDrawer();
+              showToast(`Retur dicatat (-${formatRupiah(payload.refundAmount)}) & laci dibuka`);
+            } catch {
+              showToast(
+                `Retur dicatat (-${formatRupiah(payload.refundAmount)}), gagal buka laci.`,
+                'error'
+              );
+            }
+          } else {
+            showToast(`Retur dicatat (-${formatRupiah(payload.refundAmount)})`);
+          }
+        } else {
+          showToast(`Retur dicatat (-${formatRupiah(payload.refundAmount)})`);
+        }
+      } catch (err) {
+        playTone('error');
+        showToast(err instanceof Error ? err.message : 'Gagal mencatat retur.', 'error');
+      } finally {
+        setIsSubmittingRefund(false);
+      }
+    },
+    [isSubmittingRefund, autoOpenDrawer, autoPrint, printerState.status, showToast]
+  );
+
   const handleSyncClick = useCallback(async () => {
     if (!syncState.apiUrl) {
       setIsSettingsOpen(true);
@@ -776,6 +869,7 @@ export default function App() {
           isPrinterConnected={printerState.status === 'connected'}
           onRefreshOrders={() => void handleRefreshOrders()}
           onReprint={(order) => void handleReprint(order)}
+          onRequestRefund={(order) => setRefundTarget(order)}
           onConnectPrinter={() => void handleConnectPrinter(false)}
           onViewPhoto={(url) => setPhotoViewerUrl(url)}
         />
@@ -833,6 +927,30 @@ export default function App() {
       />
 
       <CashChangeModal data={cashCalc} onClose={() => setCashCalc(null)} />
+
+      <RefundModal
+        order={refundTarget}
+        remainingTotal={(() => {
+          if (!refundTarget) return 0;
+          const key =
+            (refundTarget.ref_order && getRefundTargetKey(refundTarget.ref_order)) ||
+            getRefundTargetKey(refundTarget.receipt_no);
+          const already = key ? refundSummary.get(key)?.refundedAmount || 0 : 0;
+          return Math.max(0, refundTarget.net_total - already);
+        })()}
+        refundedQtyByKey={(() => {
+          if (!refundTarget) return undefined;
+          const key =
+            (refundTarget.ref_order && getRefundTargetKey(refundTarget.ref_order)) ||
+            getRefundTargetKey(refundTarget.receipt_no);
+          return key ? refundSummary.get(key)?.refundedQtyByKey : undefined;
+        })()}
+        productNameBySku={productNameBySku}
+        productPriceBySku={productPriceBySku}
+        isSubmitting={isSubmittingRefund}
+        onClose={() => setRefundTarget(null)}
+        onConfirm={(payload) => void handleSubmitRefund(payload)}
+      />
 
       {/* QRIS Display Modal */}
       {isQrisModalOpen && qrisImage && (

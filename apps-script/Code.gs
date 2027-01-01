@@ -59,7 +59,7 @@ function doPost(e) {
     const payload = JSON.parse(e.postData.contents);
     const action = payload.action || 'submitOrder';
 
-    if (action !== 'submitOrder') {
+    if (action !== 'submitOrder' && action !== 'submitRefund') {
       throw new Error('Action tidak dikenal: ' + action);
     }
 
@@ -88,15 +88,71 @@ function doPost(e) {
 
     const rawMethod = String(payload.payment_method || 'Tunai');
     const paymentMethod = rawMethod === 'QRIS' ? 'QRIS' : 'Tunai';
+    const timestamp =
+      payload.timestamp ||
+      Utilities.formatDate(new Date(), Session.getScriptTimeZone(), 'yyyy-MM-dd HH:mm:ss');
+
+    const detailLines = items
+      .map(function (item) {
+        const sku = item.sku ? '[' + item.sku + '] ' : '';
+        return item.qty + 'x ' + sku + item.name;
+      })
+      .join('\n');
+
+    if (action === 'submitRefund') {
+      const payloadNet = Math.abs(Math.round(Number(payload.net_total || 0)));
+      const computedGross = Math.round(
+        items.reduce(function (sum, item) {
+          return sum + Number(item.qty || 1) * Number(item.unit_price || 0);
+        }, 0)
+      );
+      const refundAmount = payloadNet > 0 ? payloadNet : computedGross;
+      if (refundAmount <= 0) {
+        throw new Error('Nominal retur tidak valid.');
+      }
+
+      let baseRef = String(payload.original_ref_order || '')
+        .trim()
+        .replace(/^PENGEMBALIAN DANA\s+/i, '');
+      const origReceipt = String(payload.original_receipt_no || '').trim();
+      if (!baseRef && origReceipt) {
+        baseRef = findRefOrderByReceipt_(sheet, origReceipt);
+      }
+      if (!baseRef) {
+        baseRef = origReceipt || receiptNo;
+      }
+      const refOrder = 'PENGEMBALIAN DANA ' + baseRef;
+
+      sheet.appendRow([
+        safeCell_(refOrder),      // A: Nomor Ref. Order
+        safeCell_(timestamp),     // B: Tanggal
+        'Plastikaa',              // C: POS
+        safeCell_(receiptNo),     // D: Nomor Struk
+        safeCell_(detailLines),   // E: Detail Produk
+        -refundAmount,            // F: Total (negatif murni agar SUM Sheet otomatis mengurangi)
+        safeCell_(paymentMethod), // G: Pembayaran
+        'Lunas',                  // H: Status
+        0,                        // I: Diskon
+        '',                       // J: Bukti QRIS
+      ]);
+
+      if (receiptNo) {
+        cache.put('RCP_' + receiptNo, '1', 21600);
+      }
+
+      return jsonResponse_({
+        status: 'ok',
+        order_id: orderId,
+        receipt_no: receiptNo,
+        ref_order: refOrder,
+      });
+    }
+
     const discountTotal = Math.max(0, Number(payload.discount_total || 0));
     const grossTotal = items.reduce(function (sum, item) {
       return sum + Number(item.qty || 1) * Number(item.unit_price || 0);
     }, 0);
     const netTotal = Math.max(0, grossTotal - discountTotal);
-
-    const timestamp =
-      payload.timestamp ||
-      Utilities.formatDate(new Date(), Session.getScriptTimeZone(), 'yyyy-MM-dd HH:mm:ss');
 
     let photoUrl = '';
     if (paymentMethod === 'QRIS' && payload.photo_base64) {
@@ -108,12 +164,6 @@ function doPost(e) {
     }
 
     const refOrder = getNextRefOrder_(sheet);
-    const detailLines = items
-      .map(function (item) {
-        const sku = item.sku ? '[' + item.sku + '] ' : '';
-        return item.qty + 'x ' + sku + item.name;
-      })
-      .join('\n');
 
     sheet.appendRow([
       refOrder,                 // A: Nomor Ref. Order
@@ -345,6 +395,18 @@ function hasReceiptNo_(sheet, receiptNo) {
     if (String(colD[i][0] || '').trim().replace(/^'/, '') === receiptNo) return true;
   }
   return false;
+}
+
+function findRefOrderByReceipt_(sheet, receiptNo) {
+  const lastRow = sheet.getLastRow();
+  if (lastRow < 2 || !receiptNo) return '';
+  const cols = sheet.getRange(2, 1, lastRow - 1, 4).getValues();
+  for (let i = 0; i < cols.length; i++) {
+    if (String(cols[i][3] || '').trim().replace(/^'/, '') === receiptNo) {
+      return String(cols[i][0] || '').trim();
+    }
+  }
+  return '';
 }
 
 function getNextRefOrder_(sheet) {

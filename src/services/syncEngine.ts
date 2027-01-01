@@ -104,20 +104,24 @@ function mergeOrders(
 ): SalesHistoryItem[] {
   const byId = new Map<string, SalesHistoryItem>();
   const receiptCounts = new Map<string, number>();
+  const refCounts = new Map<string, number>();
 
   for (const r of remoteOrders) {
     if (r.receipt_no) {
       receiptCounts.set(r.receipt_no, (receiptCounts.get(r.receipt_no) || 0) + 1);
     }
+    if (r.ref_order) {
+      refCounts.set(r.ref_order, (refCounts.get(r.ref_order) || 0) + 1);
+    }
   }
 
-  const remoteKeyByRef = new Map<string, string>();
+  const remoteKeyByUniqueRef = new Map<string, string>();
   const remoteKeyByUniqueReceipt = new Map<string, string>();
 
   for (const r of remoteOrders) {
     byId.set(r.order_id, { ...r, source: 'sheet', is_local_pending: false });
-    if (r.ref_order) {
-      remoteKeyByRef.set(r.ref_order, r.order_id);
+    if (r.ref_order && refCounts.get(r.ref_order) === 1) {
+      remoteKeyByUniqueRef.set(r.ref_order, r.order_id);
     }
     if (r.receipt_no && receiptCounts.get(r.receipt_no) === 1) {
       remoteKeyByUniqueReceipt.set(r.receipt_no, r.order_id);
@@ -126,8 +130,8 @@ function mergeOrders(
 
   for (const l of localHistory) {
     const matchedId =
-      (l.ref_order ? remoteKeyByRef.get(l.ref_order) : undefined) ||
-      (l.receipt_no ? remoteKeyByUniqueReceipt.get(l.receipt_no) : undefined);
+      (l.receipt_no ? remoteKeyByUniqueReceipt.get(l.receipt_no) : undefined) ||
+      (l.ref_order ? remoteKeyByUniqueRef.get(l.ref_order) : undefined);
 
     if (matchedId) {
       const existing = byId.get(matchedId)!;
@@ -297,6 +301,7 @@ class SyncEngine {
     const historyItem: SalesHistoryItem = {
       order_id: order.order_id,
       receipt_no: order.receipt_no,
+      ref_order: order.ref_order,
       timestamp: order.timestamp,
       payment_method: order.payment_method,
       status: 'Lunas',

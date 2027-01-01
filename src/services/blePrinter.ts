@@ -123,9 +123,11 @@ function padPair(left: string, right: string, width = RECEIPT_WIDTH): string {
 const SEP = '-'.repeat(RECEIPT_WIDTH);
 
 export function formatReceiptLines(order: PrintableOrder): ReceiptLine[] {
+  const isRefund = order.net_total < 0;
   const lines: ReceiptLine[] = [
     { text: STORE_INFO.name, align: 'center', bold: true },
     { text: STORE_INFO.address, align: 'center' },
+    ...(isRefund ? [{ text: 'PENGEMBALIAN DANA', align: 'center' as const, bold: true }] : []),
     { text: SEP },
     { text: `Struk : ${order.receipt_no}`.slice(0, RECEIPT_WIDTH) },
     { text: `Tgl   : ${formatDisplayDateTime(order.timestamp)}`.slice(0, RECEIPT_WIDTH) },
@@ -148,13 +150,16 @@ export function formatReceiptLines(order: PrintableOrder): ReceiptLine[] {
 
   lines.push({ text: SEP });
   const hasPerItemPrice = order.items.some((i) => i.unit_price > 0);
-  if (hasPerItemPrice && order.gross_total > 0) {
+  if (!isRefund && hasPerItemPrice && order.gross_total > 0) {
     lines.push({ text: padPair('Subtotal', formatNumber(order.gross_total)) });
   }
-  if (order.discount_total > 0) {
+  if (!isRefund && order.discount_total > 0) {
     lines.push({ text: padPair('Diskon', `-${formatNumber(order.discount_total)}`) });
   }
-  lines.push({ text: padPair('TOTAL', formatNumber(order.net_total)), bold: true });
+  lines.push({
+    text: padPair(isRefund ? 'RETUR' : 'TOTAL', formatNumber(order.net_total)),
+    bold: true,
+  });
   lines.push({ text: SEP });
   lines.push({ text: STORE_INFO.footerLine1, align: 'center' });
   lines.push({ text: STORE_INFO.footerLine2, align: 'center' });

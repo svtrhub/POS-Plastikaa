@@ -24,9 +24,12 @@ export interface OrderItem {
 }
 
 export interface QueuedOrder {
-  action: 'submitOrder';
+  action: 'submitOrder' | 'submitRefund';
   order_id: string;
   receipt_no: string;
+  ref_order?: string;
+  original_ref_order?: string;
+  original_receipt_no?: string;
   timestamp: string;
   payment_method: PaymentMethod;
   discount_total: number;

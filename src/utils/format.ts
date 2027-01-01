@@ -55,3 +55,7 @@ export function generateReceiptNo(date = new Date()): string {
   }
   return `PLT-${stamp}-${String(seq).padStart(4, '0')}-${getDeviceTag()}`;
 }
+
+export function generateRefundReceiptNo(date = new Date()): string {
+  return generateReceiptNo(date).replace(/^PLT-/, 'RTR-');
+}
